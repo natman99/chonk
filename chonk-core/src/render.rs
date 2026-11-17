@@ -268,7 +268,7 @@ fn blit(canvas: &mut sk::Pixmap, pm: &sk::Pixmap, t: &crate::Transform, opacity:
     // (drags) stays Nearest — Bilinear in a debug build costs 10x for
     // sub-pixel smoothness nobody sees at meme scale. Preview compositing
     // (scale != 1) always downsamples, so Bilinear.
-    paint.quality = if t.scale == 1.0 && t.rotation_deg == 0.0 && scale == 1.0 {
+    paint.quality = if t.scale == 1.0 && t.scale_y.is_none() && t.rotation_deg == 0.0 && scale == 1.0 {
         sk::FilterQuality::Nearest
     } else {
         sk::FilterQuality::Bilinear

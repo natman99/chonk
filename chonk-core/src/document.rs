@@ -7,19 +7,27 @@ pub struct Transform {
     pub x: f32,
     pub y: f32,
     pub scale: f32,
+    /// Independent vertical scale (free-aspect image resize). `None` =
+    /// uniform with `scale`.
+    pub scale_y: Option<f32>,
     pub rotation_deg: f32,
 }
 
 impl Default for Transform {
     fn default() -> Self {
-        Self { x: 0.0, y: 0.0, scale: 1.0, rotation_deg: 0.0 }
+        Self { x: 0.0, y: 0.0, scale: 1.0, scale_y: None, rotation_deg: 0.0 }
     }
 }
 
 impl Transform {
+    /// Effective vertical scale.
+    pub fn sy(&self) -> f32 {
+        self.scale_y.unwrap_or(self.scale)
+    }
+
     pub fn to_skia(&self) -> sk::Transform {
         let t = sk::Transform::from_translate(self.x, self.y);
-        let t = t.pre_scale(self.scale, self.scale);
+        let t = t.pre_scale(self.scale, self.sy());
         if self.rotation_deg != 0.0 {
             t.pre_rotate(self.rotation_deg.to_radians())
         } else {

@@ -986,8 +986,8 @@ impl MemeView {
         let Some((w0, h0)) = self.layer_size(i) else { return };
         let (docw, doch) = (self.doc.width as f32, self.doc.height as f32);
         if let Some(l) = self.doc.layers.get_mut(i) {
-            let s = l.transform.scale.max(0.01);
-            let (w, h) = (w0 * s, h0 * s);
+            let (sx, sy) = (l.transform.scale.max(0.01), l.transform.sy().max(0.01));
+            let (w, h) = (w0 * sx, h0 * sy);
             l.transform.x = l.transform.x.clamp((docw - w).min(0.0), (docw - w).max(0.0));
             l.transform.y = l.transform.y.clamp((doch - h).min(0.0), (doch - h).max(0.0));
         }
@@ -1013,10 +1013,12 @@ impl MemeView {
             }
             let l = &self.doc.layers[i];
             let (tx, ty, scale) = (l.transform.x, l.transform.y, l.transform.scale);
+            let sy = l.transform.sy();
             // layer_size needs &mut self; copy the transform out first.
             let Some((w, h)) = self.layer_size_checked(i) else { continue };
             let s = scale.max(0.01);
-            if dx >= tx && dx <= tx + w * s && dy >= ty && dy <= ty + h * s {
+            let sy = sy.max(0.01);
+            if dx >= tx && dx <= tx + w * s && dy >= ty && dy <= ty + h * sy {
                 out.push(i);
             }
         }
@@ -1055,18 +1057,22 @@ impl MemeView {
         let i = self.selected?;
         if !matches!(
             self.doc.layers[i].kind,
-            LayerKind::Text { .. } | LayerKind::Bubble { .. }
+            LayerKind::Text { .. }
+                | LayerKind::Bubble { .. }
+                | LayerKind::Image { .. }
+                | LayerKind::AnimatedImage { .. }
+                | LayerKind::Svg { .. }
         ) {
             return None;
         }
         let (w, h) = self.layer_size(i)?;
         let l = &self.doc.layers[i];
-        let s = l.transform.scale.max(0.01);
+        let (sx, sy) = (l.transform.scale.max(0.01), l.transform.sy().max(0.01));
         Some((
             l.transform.x,
             l.transform.y,
-            l.transform.x + w * s,
-            l.transform.y + h * s,
+            l.transform.x + w * sx,
+            l.transform.y + h * sy,
         ))
     }
 
@@ -1139,12 +1145,12 @@ impl MemeView {
             }
             _ => layer_size_of(&self.doc, &mut self.renderer, i)?,
         };
-        let s = l.transform.scale.max(0.0);
+        let (sx, sy) = (l.transform.scale.max(0.0), l.transform.sy().max(0.0));
         let (w, h) = if l.transform.rotation_deg != 0.0 {
-            let d = ((w * s) * (w * s) + (h * s) * (h * s)).sqrt();
+            let d = ((w * sx) * (w * sx) + (h * sy) * (h * sy)).sqrt();
             (d, d)
         } else {
-            (w * s, h * s)
+            (w * sx, h * sy)
         };
         Some((
             l.transform.x - 2.0,
@@ -1738,8 +1744,8 @@ impl Render for MemeView {
         let sel_rect = self.selected.and_then(|i| {
             let (w, h) = self.layer_size(i)?;
             let l = &self.doc.layers[i];
-            let s = l.transform.scale.max(0.01);
-            Some((l.transform.x, l.transform.y, w * s, h * s))
+            let (sx, sy) = (l.transform.scale.max(0.01), l.transform.sy().max(0.01));
+            Some((l.transform.x, l.transform.y, w * sx, h * sy))
         });
         let sel_is_text = self.selected.map_or(false, |i| {
             matches!(
@@ -2226,6 +2232,14 @@ impl Render for MemeView {
                             let (y0, y1) = if anchor.1 <= gy { (anchor.1, gy) } else { (gy, anchor.1) };
                             // Minimum box so the fit search never degenerates.
                             let (x1, y1) = (x1.max(x0 + 20.0), y1.max(y0 + 20.0));
+                            // Native layer size for scale math (borrow-safe:
+                            // computed before the layers.get_mut below).
+                            let mut msizes = std::collections::HashMap::new();
+                            if let Some((w0, h0)) =
+                                layer_size_of(&this.doc, &mut this.renderer, layer)
+                            {
+                                msizes.insert(layer, (w0, h0));
+                            }
                             if let Some(l) = this.doc.layers.get_mut(layer) {
                                 l.transform.x = x0;
                                 l.transform.y = y0;
@@ -2239,6 +2253,48 @@ impl Render for MemeView {
                                         let s = l.transform.scale.max(0.01);
                                         *w = (x1 - x0) / s;
                                         *h = (y1 - y0) / s;
+                                    }
+                                    // Media layers resize via scale.
+                                    // Default LOCKS the current aspect (uniform
+                                    // scale); Shift frees the other axis.
+                                    LayerKind::Image { .. }
+                                    | LayerKind::AnimatedImage { .. }
+                                    | LayerKind::Svg { .. } => {
+                                        if let Some((w0, h0)) = msizes.get(&layer) {
+                                            let (w0, h0) = (*w0, *h0);
+                                            if w0 > 0.0 && h0 > 0.0 {
+                                                let rw = (x1 - x0) / w0;
+                                                let rh = (y1 - y0) / h0;
+                                                if ev.modifiers.shift {
+                                                    l.transform.scale =
+                                                        rw.clamp(0.02, 50.0);
+                                                    l.transform.scale_y =
+                                                        Some(rh.clamp(0.02, 50.0));
+                                                } else {
+                                                    let f =
+                                                        ((rw + rh) * 0.5).clamp(0.02, 50.0);
+                                                    l.transform.scale = f;
+                                                    l.transform.scale_y = None;
+                                                    // Aspect-locked: the ANCHOR
+                                                    // corner stays fixed and the
+                                                    // box extends toward the drag
+                                                    // (the averaged factor means
+                                                    // the drag rect itself is not
+                                                    // the box).
+                                                    let (w, h) = (w0 * f, h0 * f);
+                                                    l.transform.x = if gx >= anchor.0 {
+                                                        anchor.0
+                                                    } else {
+                                                        anchor.0 - w
+                                                    };
+                                                    l.transform.y = if gy >= anchor.1 {
+                                                        anchor.1
+                                                    } else {
+                                                        anchor.1 - h
+                                                    };
+                                                }
+                                            }
+                                        }
                                     }
                                     _ => {}
                                 }
@@ -2274,9 +2330,11 @@ impl Render for MemeView {
                                 let (docw, doch) = (this.doc.width as f32, this.doc.height as f32);
                                 let mut scale = 1.0;
                                 let mut newxy = (oldx, oldy);
+                                let mut scaley = 1.0f32;
                                 if let Some(l) = this.doc.layers.get_mut(layer) {
                                     scale = l.transform.scale.max(0.01);
-                                    let (w, h) = (w0 * scale, h0 * scale);
+                                    scaley = l.transform.sy().max(0.01);
+                                    let (w, h) = (w0 * scale, h0 * scaley);
                                     l.transform.x = l.transform.x
                                         .clamp((docw - w).min(0.0), (docw - w).max(0.0));
                                     l.transform.y = l.transform.y
@@ -2284,7 +2342,7 @@ impl Render for MemeView {
                                     newxy = (l.transform.x, l.transform.y);
                                 }
                                 let (newx, newy) = newxy;
-                                let (w, h) = (w0 * scale, h0 * scale);
+                                let (w, h) = (w0 * scale, h0 * scaley);
                                 rect = (
                                     oldx.min(newx) - 2.0,
                                     oldy.min(newy) - 2.0,
@@ -3194,7 +3252,19 @@ impl MemeView {
                                         cx.notify();
                                     })),
                             )
-                            .child(pvw(&th, 44.0, format!("{:.0}%", l.transform.scale * 100.0)))
+                            .child(pvw(
+                                &th,
+                                44.0,
+                                match l.transform.scale_y {
+                                    Some(sy) if (sy - l.transform.scale).abs() > 0.001 =>
+                                        format!(
+                                            "{:.0}x{:.0}%",
+                                            l.transform.scale * 100.0,
+                                            sy * 100.0
+                                        ),
+                                    _ => format!("{:.0}%", l.transform.scale * 100.0),
+                                },
+                            ))
                             .child(
                                 div()
                                     .id("prop-scale-i")
@@ -3679,7 +3749,9 @@ impl MemeView {
             }
         };
         self.snapshot();
-        if chonk_core::template::fill_image(&mut self.doc, &name, &pm) {
+        // The slot adopts the image's aspect (display width preserved,
+        // height follows) instead of stretching the photo into the old box.
+        if chonk_core::template::fill_image_adapt(&mut self.doc, &name, &pm) {
             self.status = Some(format!("filled slot '{name}' from {path}"));
             self.recomposite();
         } else {
@@ -3750,6 +3822,9 @@ impl MemeView {
             self.snapshot_tagged("scale");
             if let Some(l) = self.doc.layers.get_mut(i) {
                 l.transform.scale = (l.transform.scale * factor).clamp(0.02, 50.0);
+                if let Some(sy) = l.transform.scale_y {
+                    l.transform.scale_y = Some((sy * factor).clamp(0.02, 50.0));
+                }
                 self.invalidate();
             }
         }
@@ -3762,9 +3837,12 @@ impl MemeView {
         let Some((w0, h0)) = layer_size_of(&self.doc, &mut self.renderer, i) else {
             return;
         };
-        let scale = self.doc.layers[i].transform.scale.max(0.01);
+        let (scale, scaley) = (
+            self.doc.layers[i].transform.scale.max(0.01),
+            self.doc.layers[i].transform.sy().max(0.01),
+        );
         let w = (w0 * scale).round().max(1.0) as u32;
-        let h = (h0 * scale).round().max(1.0) as u32;
+        let h = (h0 * scaley).round().max(1.0) as u32;
         self.snapshot();
         self.doc.set_size(w, h);
         if let Some(l) = self.doc.layers.get_mut(i) {

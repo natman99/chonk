@@ -98,7 +98,7 @@ fn main() {
     };
     doc.add_layer(LayerKind::Image { pixmap: img_a });
     let l = doc.add_layer(LayerKind::Image { pixmap: img_b });
-    l.transform = chonk_core::Transform { x: 300.0, y: 100.0, scale: 0.6, rotation_deg: 12.0 };
+    l.transform = chonk_core::Transform { x: 300.0, y: 100.0, scale: 0.6, scale_y: None, rotation_deg: 12.0 };
     l.opacity = 0.8;
     doc.add_layer(LayerKind::Svg { tree: tree.clone() });
     doc.add_layer(LayerKind::Text { text: "CHONK MAXIMUM".into(), style: big_text });

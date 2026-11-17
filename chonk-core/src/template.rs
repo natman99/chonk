@@ -64,3 +64,25 @@ pub fn slot_names(doc: &Document) -> Vec<(String, SlotKind)> {
         .filter_map(|l| l.slot.as_ref().map(|s| (s.name.clone(), s.kind)))
         .collect()
 }
+
+/// Like [`fill_image`] but the SLOT adapts instead of the image: the
+/// pixmap is stored at the image's native size and the layer's scale is
+/// set so the display WIDTH is preserved while the height adopts the
+/// image's aspect ratio (no stretch). scale_y is cleared (uniform).
+pub fn fill_image_adapt(doc: &mut Document, name: &str, image: &sk::Pixmap) -> bool {
+    for l in &mut doc.layers {
+        if let Some(sl) = &l.slot {
+            if sl.name == name && sl.kind == SlotKind::Image {
+                if let LayerKind::Image { pixmap } = &mut l.kind {
+                    let disp_w = pixmap.width() as f32 * l.transform.scale;
+                    *pixmap = image.clone();
+                    let s = (disp_w / image.width() as f32).max(0.0001);
+                    l.transform.scale = s;
+                    l.transform.scale_y = None;
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}

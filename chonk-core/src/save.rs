@@ -102,6 +102,8 @@ struct SavedLayer {
     x: f32,
     y: f32,
     scale: f32,
+    #[serde(default)]
+    scale_y: Option<f32>,
     rotation_deg: f32,
     opacity: f32,
     visible: bool,
@@ -217,6 +219,7 @@ fn save_layer(l: &Layer) -> Result<SavedLayer, String> {
         x: l.transform.x,
         y: l.transform.y,
         scale: l.transform.scale,
+        scale_y: l.transform.scale_y,
         rotation_deg: l.transform.rotation_deg,
         opacity: l.opacity,
         visible: l.visible,
@@ -257,7 +260,13 @@ fn load_layer(l: SavedLayer) -> Result<Layer, String> {
     };
     Ok(Layer {
         kind,
-        transform: Transform { x: l.x, y: l.y, scale: l.scale, rotation_deg: l.rotation_deg },
+        transform: Transform {
+            x: l.x,
+            y: l.y,
+            scale: l.scale,
+            scale_y: l.scale_y,
+            rotation_deg: l.rotation_deg,
+        },
         opacity: l.opacity,
         visible: l.visible,
         blend: BlendMode::CYCLE.get(l.blend as usize).copied().unwrap_or(BlendMode::Normal),

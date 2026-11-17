@@ -27,7 +27,7 @@ fn solid_background_and_alpha_blend() {
 fn translate_transform_positions_layer() {
     let mut doc = Document::new(20, 20);
     let idx = doc.add_image(solid(10, 10, sk::Color::from_rgba8(255, 0, 0, 255)));
-    doc.layers[idx].transform = Transform { x: 5.0, y: 5.0, scale: 1.0, rotation_deg: 0.0 };
+    doc.layers[idx].transform = Transform { x: 5.0, y: 5.0, scale: 1.0, scale_y: None, rotation_deg: 0.0 };
     let out = Renderer::new().composite(&doc);
     assert_eq!(out.pixels()[4 * 20 + 4].alpha(), 0, "outside must be clear");
     assert_eq!(out.pixels()[10 * 20 + 10].red(), 255, "inside must be red");
@@ -38,7 +38,7 @@ fn translate_transform_positions_layer() {
 fn scale_transform_resizes_layer() {
     let mut doc = Document::new(20, 20);
     let idx = doc.add_image(solid(10, 10, sk::Color::from_rgba8(0, 255, 0, 255)));
-    doc.layers[idx].transform = Transform { x: 0.0, y: 0.0, scale: 0.5, rotation_deg: 0.0 };
+    doc.layers[idx].transform = Transform { x: 0.0, y: 0.0, scale: 0.5, scale_y: None, rotation_deg: 0.0 };
     let out = Renderer::new().composite(&doc);
     assert_eq!(out.pixels()[2 * 20 + 2].green(), 255, "scaled 5x5 covers (2,2)");
     assert_eq!(out.pixels()[8 * 20 + 8].alpha(), 0, "but not (8,8)");
@@ -728,4 +728,36 @@ fn bubble_render_and_roundtrip() {
         }
         _ => panic!("bubble lost in roundtrip"),
     }
+}
+
+#[test]
+fn image_slot_fill_adopts_aspect() {
+    use chonk_core::{Slot, SlotKind, template};
+    let mut doc = Document::new(1000, 1000);
+    let old = sk::Pixmap::new(900, 700).unwrap();
+    doc.add_image(old.clone());
+    doc.layers[0].slot = Some(Slot {
+        name: "photo".into(),
+        kind: SlotKind::Image,
+
+    });
+    // A tall portrait into a wide slot: display width preserved, height
+    // adopts the image aspect (no stretch).
+    let tall = sk::Pixmap::new(400, 800).unwrap();
+    assert!(template::fill_image_adapt(&mut doc, "photo", &tall));
+    let l = &doc.layers[0];
+    assert!((l.transform.scale - 2.25).abs() < 0.001, "width preserved");
+    assert_eq!(l.transform.scale_y, None, "uniform after adapt");
+    if let chonk_core::LayerKind::Image { pixmap } = &l.kind {
+        assert_eq!((pixmap.width(), pixmap.height()), (400, 800));
+    } else {
+        panic!("not an image");
+    }
+    // Roundtrip keeps the non-uniform case too.
+    doc.layers[0].transform.scale_y = Some(3.0);
+    let path = std::env::temp_dir().join("chonk-scale-y-test.chonk");
+    chonk_core::save::save_chonk(&doc, &path).unwrap();
+    let back = chonk_core::save::load_chonk(&path).unwrap();
+    std::fs::remove_file(&path).ok();
+    assert_eq!(back.layers[0].transform.scale_y, Some(3.0));
 }
