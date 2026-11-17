@@ -237,8 +237,10 @@ pub fn best_placement(
     };
 
     // Slide the caption box in half-cell steps.
-    let step_x = (cols as f32 * w / dw / 2.0).max(0.5) as u32; // cells
-    let step_y = (rows as f32 * h / dh / 2.0).max(0.5) as u32;
+    // Half-window steps, but never zero: a caption smaller than two cells
+    // would truncate to step 0 and panic step_by.
+    let step_x = (cols as f32 * w / dw / 2.0).ceil().max(1.0) as usize; // cells
+    let step_y = (rows as f32 * h / dh / 2.0).ceil().max(1.0) as usize;
     let cells_w = ((w / cw).ceil() as u32).min(cols);
     let cells_h = ((h / ch).ceil() as u32).min(rows);
     let total_cells = (cells_w * cells_h) as f32;

@@ -638,6 +638,11 @@ fn smart_text_contrast_placement_wrap() {
     assert!(x > 540.0, "caption should land on the flat right half, got x={x}");
     assert!(y + 200.0 <= 1080.0);
 
+    // Regression: a caption smaller than two grid cells used to truncate
+    // the half-window step to 0 and panic step_by.
+    let (sx, sy) = best_placement(&mut r, &doc, 1, 30.0, 20.0).unwrap();
+    assert!(sx >= 0.0 && sy >= 0.0);
+
     // --- balanced wrap: lines come out near-equal width.
     let style = TextStyle {
         font_family: "Noto Sans".into(),
