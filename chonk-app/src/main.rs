@@ -229,12 +229,12 @@ struct MemeView {
 }
 
 /// Load an image/gif/svg file into the document as a new top layer.
-fn load_path(doc: &mut Document, path: &str) -> Result<(), String> {
+fn load_path(doc: &mut Document, path: &str) -> Result<Option<usize>, String> {
     let ext = path.rsplit('.').next().unwrap_or("").to_lowercase();
     if ext == "chonk" {
         // A whole document replaces the current one.
         *doc = chonk_core::save::load_chonk(std::path::Path::new(path))?;
-        return Ok(());
+        return Ok(None);
     }
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
     match ext.as_str() {
@@ -251,7 +251,8 @@ fn load_path(doc: &mut Document, path: &str) -> Result<(), String> {
             doc.add_image(pm);
         }
     }
-    Ok(())
+    // Raster/vector layers enter at the bottom of the stack.
+    Ok(Some(0))
 }
 
 /// A compositing request for the background render worker.
@@ -615,8 +616,8 @@ impl MemeView {
                             snapshotted = true;
                         }
                         match load_path(&mut self.doc, &p.to_string_lossy()) {
-                            Ok(()) => {
-                                self.selected = Some(self.doc.layers.len() - 1);
+                            Ok(idx) => {
+                                self.selected = idx;
                                 loaded += 1;
                             }
                             Err(e) => self.status = Some(format!("paste failed: {e}")),
@@ -631,7 +632,7 @@ impl MemeView {
                                 snapshotted = true;
                             }
                             self.doc.add_image(pm);
-                            self.selected = Some(self.doc.layers.len() - 1);
+                            self.selected = Some(0); // images enter at the bottom
                             loaded += 1;
                         }
                         Err(e) => self.status = Some(format!("paste failed: {e}")),
@@ -645,8 +646,8 @@ impl MemeView {
                             snapshotted = true;
                         }
                         match load_path(&mut self.doc, &t) {
-                            Ok(()) => {
-                                self.selected = Some(self.doc.layers.len() - 1);
+                            Ok(idx) => {
+                                self.selected = idx;
                                 loaded += 1;
                             }
                             Err(e) => self.status = Some(format!("paste failed: {e}")),
@@ -1128,8 +1129,8 @@ impl MemeView {
             let _ = me.update(cx, |v, cx| {
                 v.snapshot();
                 match load_path(&mut v.doc, &p.to_string_lossy()) {
-                    Ok(()) => {
-                        v.selected = Some(v.doc.layers.len() - 1);
+                    Ok(idx) => {
+                        v.selected = idx;
                         v.recomposite();
                         v.status = Some(format!("opened {}", p.display()));
                     }
@@ -1812,8 +1813,8 @@ impl Render for MemeView {
                         this.snapshot();
                         for p in paths.paths() {
                             match load_path(&mut this.doc, &p.to_string_lossy()) {
-                                Ok(()) => {
-                                    this.selected = Some(this.doc.layers.len() - 1);
+                                Ok(idx) => {
+                                    this.selected = idx;
                                 }
                                 Err(e) => eprintln!("chonk: {e}"),
                             }
@@ -1978,7 +1979,17 @@ impl MemeView {
                             cx.notify();
                         })),
                 )
-                .child(div().flex_1().child(layer_name(l)))
+                .child(
+                    // Name shrinks with an ellipsis (min_w(0) lets the flex
+                    // item go below its content width) so the row's buttons
+                    // and tags never get pushed off the panel edge.
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(layer_name(l)),
+                )
                 .child(match &l.kind {
                     // Font size tag on captions (+ / _ adjusts the selected one).
                     LayerKind::Text { style, .. } => div()
@@ -2457,8 +2468,8 @@ fn main() {
             let label = path.clone();
             view.update(cx, |v, _window, _cx| {
                 match load_path(&mut v.doc, &path) {
-                    Ok(()) => {
-                        v.selected = Some(v.doc.layers.len() - 1);
+                    Ok(idx) => {
+                        v.selected = idx;
                         v.recomposite();
                     }
                     Err(e) => eprintln!("chonk: {e}"),

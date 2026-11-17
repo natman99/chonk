@@ -253,16 +253,24 @@ impl Document {
         self.layers.last_mut().unwrap()
     }
 
+    /// Raster/vector layers enter at the BOTTOM of the stack: they are
+    /// backgrounds, and captions you already placed must stay on top of
+    /// them (the meme-editor mental model).
+    pub fn add_layer_bottom(&mut self, kind: LayerKind) -> &mut Layer {
+        self.layers.insert(0, Layer::new(kind));
+        self.layers.first_mut().unwrap()
+    }
+
     pub fn add_image(&mut self, pixmap: sk::Pixmap) -> &mut Layer {
-        self.add_layer(LayerKind::Image { pixmap })
+        self.add_layer_bottom(LayerKind::Image { pixmap })
     }
 
     pub fn add_animated(&mut self, image: AnimatedImage) -> &mut Layer {
-        self.add_layer(LayerKind::AnimatedImage { image })
+        self.add_layer_bottom(LayerKind::AnimatedImage { image })
     }
 
     pub fn add_svg(&mut self, tree: usvg::Tree) -> &mut Layer {
-        self.add_layer(LayerKind::Svg { tree })
+        self.add_layer_bottom(LayerKind::Svg { tree })
     }
 
     pub fn add_text(&mut self, text: impl Into<String>, style: TextStyle) -> &mut Layer {
