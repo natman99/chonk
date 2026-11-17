@@ -210,9 +210,10 @@ struct MemeView {
     /// Pan gesture in flight: (start_x, start_y, start_pan).
     pan_drag: Option<(f32, f32, (f32, f32))>,
     /// Corner-handle resize of a caption: (layer, anchor = opposite corner
-    /// in doc px). The dragged corner follows the mouse; the caption gets a
-    /// fit_box of the new rect and its text auto-fills it.
-    resize_drag: Option<(usize, (f32, f32))>,
+    /// in doc px, grab offset = corner - mouse in doc px). The dragged
+    /// corner moves *relative* to the mouse (no snap-to-cursor); the
+    /// caption gets a fit_box of the new rect and its text auto-fills it.
+    resize_drag: Option<(usize, (f32, f32), (f32, f32))>,
     /// Cursor bucket from the last mouse move (0 arrow, 1 pointing hand):
     /// notify only on change so hover checks don't repaint every pixel.
     cursor_bucket: u8,
@@ -1837,12 +1838,22 @@ impl Render for MemeView {
                                 let i = this.selected.unwrap();
                                 let (x0, y0, x1, y1) = this.caption_box().unwrap();
                                 // Anchor = opposite corner of the box.
-                                let anchor = match corner {
+                                let (ax, ay) = match corner {
                                     0 => (x1, y1),
                                     1 => (x0, y1),
                                     2 => (x1, y0),
                                     _ => (x0, y0),
                                 };
+                                // Grab offset: the corner keeps its position
+                                // under the pointer instead of snapping to it.
+                                let (cx0, cy0) = match corner {
+                                    0 => (x0, y0),
+                                    1 => (x1, y0),
+                                    2 => (x0, y1),
+                                    _ => (x1, y1),
+                                };
+                                let mdx = dx;
+                                let mdy = dy;
                                 this.snapshot();
                                 // Let the fit search fill the box: raise the
                                 // requested size to the clamp ceiling; the
@@ -1852,7 +1863,7 @@ impl Render for MemeView {
                                 {
                                     style.font_size = 2000.0;
                                 }
-                                this.resize_drag = Some((i, anchor));
+                                this.resize_drag = Some((i, (ax, ay), (cx0 - mdx, cy0 - mdy)));
                                 cx.notify();
                                 return;
                             }
@@ -1941,13 +1952,15 @@ impl Render for MemeView {
                             cx.notify();
                             return;
                         }
-                        // Caption box resize: the dragged corner tracks the
-                        // mouse in doc space; the caption re-fits live.
-                        if let Some((layer, anchor)) = this.resize_drag {
+                        // Caption box resize: the grabbed corner tracks the
+                        // mouse *relatively* (mouse delta + grab offset), so
+                        // the box never jumps when the drag starts.
+                        if let Some((layer, anchor, grab)) = this.resize_drag {
                             let (dx, dy) =
                                 this.to_doc(ev.position.x / px(1.0), ev.position.y / px(1.0));
-                            let (x0, x1) = if anchor.0 <= dx { (anchor.0, dx) } else { (dx, anchor.0) };
-                            let (y0, y1) = if anchor.1 <= dy { (anchor.1, dy) } else { (dy, anchor.1) };
+                            let (gx, gy) = (dx + grab.0, dy + grab.1);
+                            let (x0, x1) = if anchor.0 <= gx { (anchor.0, gx) } else { (gx, anchor.0) };
+                            let (y0, y1) = if anchor.1 <= gy { (anchor.1, gy) } else { (gy, anchor.1) };
                             // Minimum box so the fit search never degenerates.
                             let (x1, y1) = (x1.max(x0 + 20.0), y1.max(y0 + 20.0));
                             if let Some(l) = this.doc.layers.get_mut(layer) {
