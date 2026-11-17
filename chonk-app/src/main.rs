@@ -65,6 +65,9 @@ actions!(
         CopyLayer,
         Paste,
         CancelPending,
+        ClosePicker,
+        QueryBackspace,
+        PickFirst,
         PasteText,
         UndoText,
         RedoText,
@@ -77,6 +80,9 @@ const CHONK_CTX: &str = "chonk";
 /// Swapped in while editing a caption: printable keys must reach the input
 /// handler instead of firing app shortcuts.
 const CHONK_EDIT_CTX: &str = "chonk-edit";
+/// Active while a properties picker is open: printable keys fall through
+/// to the search field instead of firing canvas shortcuts.
+const CHONK_PICKER_CTX: &str = "chonk-picker";
 
 /// Largest char boundary <= `i` (str::floor_char_boundary is unstable).
 fn floor_char_boundary(s: &str, i: usize) -> usize {
@@ -163,6 +169,64 @@ const LIGHT: Theme = Theme {
     caret: 0xc2410c,
 };
 
+/// Which property a picker is choosing for.
+#[derive(Clone, Copy, PartialEq)]
+enum PickerKind {
+    Font,
+    Align,
+    Blend,
+    BubbleKind,
+    Fill,
+    Stroke,
+}
+
+/// An open picker: which property, which layer it targets (pinned so
+/// selection changes can't repoint it), and the live search query.
+struct Picker {
+    kind: PickerKind,
+    layer: usize,
+    query: String,
+}
+
+fn kind_is_fill(k: PickerKind) -> bool {
+    k == PickerKind::Fill
+}
+
+fn kind_label(k: PickerKind) -> &'static str {
+    match k {
+        PickerKind::Font => "font",
+        PickerKind::Align => "align",
+        PickerKind::Blend => "blend",
+        PickerKind::BubbleKind => "bubble",
+        PickerKind::Fill => "fill",
+        PickerKind::Stroke => "stroke",
+    }
+}
+
+/// Full option list for a kind, filtered by the search query
+/// (case-insensitive substring). Indices are into the FULL list, so a
+/// pick maps straight to the value regardless of filtering.
+fn picker_options(kind: PickerKind, query: &str) -> Vec<(usize, &'static str)> {
+    let names: Vec<&'static str> = match kind {
+        PickerKind::Font => FONTS.to_vec(),
+        PickerKind::Align => vec!["left", "center", "right"],
+        PickerKind::Blend => chonk_core::BlendMode::CYCLE
+            .iter()
+            .map(|b| b.short_name())
+            .collect(),
+        PickerKind::BubbleKind => vec!["speech", "thought", "shout"],
+        PickerKind::Fill | PickerKind::Stroke => vec![
+            "black", "white", "red", "orange", "yellow", "green", "cyan", "blue", "magenta",
+        ],
+    };
+    let q = query.trim().to_lowercase();
+    names
+        .into_iter()
+        .enumerate()
+        .filter(|(_, n)| q.is_empty() || n.to_lowercase().contains(&q))
+        .collect()
+}
+
 /// Properties-panel row parts: dim label column, value text.
 fn pl(th: &Theme, s: &'static str) -> Div {
     div()
@@ -224,6 +288,8 @@ struct MemeView {
     pending_text_place: bool,
     /// B armed: the next canvas click places a speech bubble there.
     pending_bubble_place: bool,
+    /// Open properties picker (search + option list in the sidebar).
+    picker: Option<Picker>,
     /// Per-edit-session text history: (text, caret) snapshots taken at
     /// BATCH boundaries (a burst of same-kind edits within 600ms = one
     /// batch). Ctrl+Z while editing walks these and never touches the
@@ -496,6 +562,7 @@ impl MemeView {
             layer_clip: None,
             pending_text_place: false,
             pending_bubble_place: false,
+            picker: None,
             text_undo: Vec::new(),
             text_redo: Vec::new(),
             last_text_edit: None,
@@ -1462,6 +1529,9 @@ impl EntityInputHandler for MemeView {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<String> {
+        if self.picker.is_some() {
+            return None;
+        }
         let t = self.selected_text()?.to_string();
         adjusted.replace(range.clone());
         Some(t.get(range)?.to_string())
@@ -1525,6 +1595,19 @@ impl EntityInputHandler for MemeView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Picker search field owns the keyboard while it is open: the same
+        // ElementInputHandler feeds both surfaces; the picker is a simple
+        // append + backspace model (caret always at the end).
+        if let Some(pk) = &mut self.picker {
+            if let Some(r) = range {
+                let end = pk.query.len().min(r.end);
+                pk.query.replace_range(pk.query.len().min(r.start)..end, text);
+            } else {
+                pk.query.push_str(text);
+            }
+            cx.notify();
+            return;
+        }
         if !self.edit_mode || text.is_empty() {
             return;
         }
@@ -1671,7 +1754,13 @@ impl Render for MemeView {
             .child(
         div()
             .id("chonk-root")
-            .key_context(if self.edit_mode { CHONK_EDIT_CTX } else { CHONK_CTX })
+            .key_context(if self.picker.is_some() {
+                CHONK_PICKER_CTX
+            } else if self.edit_mode {
+                CHONK_EDIT_CTX
+            } else {
+                CHONK_CTX
+            })
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &EditCaption, window, cx| {
                 this.edit_caption(window);
@@ -1847,6 +1936,18 @@ impl Render for MemeView {
                 this.add_bubble();
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &ClosePicker, _window, cx| {
+                this.picker = None;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &QueryBackspace, _window, cx| {
+                this.query_backspace();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &PickFirst, _window, cx| {
+                this.pick_first();
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &CopyLayer, _window, cx| {
                 this.copy_layer();
                 cx.notify();
@@ -1906,6 +2007,11 @@ impl Render for MemeView {
                     .flex_1()
                     .h_full()
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                        if this.picker.is_some() {
+                            this.picker = None;
+                            cx.notify();
+                            return;
+                        }
                         window.focus(&this.focus_handle, cx);
                         let (dx, dy) = this.to_doc(ev.position.x / px(1.0), ev.position.y / px(1.0));
                         // T armed: this click places the caption.
@@ -2600,7 +2706,15 @@ impl MemeView {
                                         cx.notify();
                                     })),
                             )
-                            .child(pvw(&th, 110.0, st.font_family.clone()))
+                            .child(
+                                pvw(&th, 110.0, format!("{} \u{25be}", st.font_family))
+                                    .id("pick-font")
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.open_picker(PickerKind::Font);
+                                        cx.notify();
+                                    })),
+                            )
                             .child(
                                 div()
                                     .id("prop-font-i")
@@ -2680,10 +2794,15 @@ impl MemeView {
                             )
                             .child(
                                 div()
+                                    .id("pick-fill")
+                                    .cursor_pointer()
                                     .w(px(12.0))
                                     .h(px(12.0))
                                     .bg(rgb(fhex))
-                                    .child(div().w(px(12.)).h(px(12.)).bg(rgb(fhex))),
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.open_picker(PickerKind::Fill);
+                                        cx.notify();
+                                    })),
                             )
                             .child(
                                 div()
@@ -2736,10 +2855,16 @@ impl MemeView {
                             )
                             .child(
                                 div()
+                                    .id("pick-stroke")
+                                    .cursor_pointer()
                                     .flex_none()
                                     .w(px(34.0))
                                     .flex()
                                     .justify_center()
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.open_picker(PickerKind::Stroke);
+                                        cx.notify();
+                                    }))
                                     .child(match shex {
                                         Some(h) => div()
                                             .w(px(12.0))
@@ -2812,15 +2937,23 @@ impl MemeView {
                                         cx.notify();
                                     })),
                             )
-                            .child(pvw(
-                                &th,
-                                48.0,
-                                match st.align {
+                            .child(
+                                pvw(
+                                    &th,
+                                    48.0,
+                                    match st.align {
                                     chonk_core::TextAlign::Left => "left",
                                     chonk_core::TextAlign::Center => "center",
-                                    chonk_core::TextAlign::Right => "right",
-                                },
-                            ))
+                                        chonk_core::TextAlign::Right => "right",
+                                    },
+                                )
+                                .id("pick-align")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    this.open_picker(PickerKind::Align);
+                                    cx.notify();
+                                })),
+                            )
                             .child(
                                 div()
                                     .id("prop-shadow")
@@ -2858,7 +2991,15 @@ impl MemeView {
                                         cx.notify();
                                     })),
                             )
-                            .child(pvw(&th, 58.0, ks))
+                            .child(
+                                pvw(&th, 58.0, format!("{ks} \u{25be}"))
+                                    .id("pick-bkind")
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.open_picker(PickerKind::BubbleKind);
+                                        cx.notify();
+                                    })),
+                            )
                             .child(
                                 div()
                                     .id("prop-bkind-i")
@@ -2956,7 +3097,15 @@ impl MemeView {
                                         cx.notify();
                                     })),
                             )
-                            .child(pvw(&th, 66.0, l.blend.short_name().to_string()))
+                            .child(
+                                pvw(&th, 66.0, format!("{} \u{25be}", l.blend.short_name()))
+                                    .id("pick-blend")
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.open_picker(PickerKind::Blend);
+                                        cx.notify();
+                                    })),
+                            )
                             .child(
                                 div()
                                     .id("prop-blend-i")
@@ -2972,6 +3121,83 @@ impl MemeView {
                     );
                 let _ = textlike;
                 panel = panel.child(rows);
+                // Picker section: search + filtered options, rendered
+                // under the property rows. Typing goes to the query via
+                // the shared input handler (CHONK_PICKER_CTX key context);
+                // Enter picks the first match, Esc or a canvas click
+                // closes it.
+                if let Some(pk) = &self.picker {
+                    let opts = picker_options(pk.kind, &pk.query);
+                    let cur = self.picker_current(pk);
+                    let mut sec = div()
+                        .flex()
+                        .flex_col()
+                        .px_2()
+                        .pt_1()
+                        .pb_2()
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(rgb(th.dim))
+                                .child(format!("PICK {} (esc closes)", kind_label(pk.kind))),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .py_1()
+                                .child(pl(&th, "search"))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .px_1()
+                                        .py_0p5()
+                                        .bg(rgb(th.sel))
+                                        .text_size(px(11.0))
+                                        .text_color(rgb(th.text))
+                                        .child(if pk.query.is_empty() {
+                                            div()
+                                                .text_color(rgb(th.dim))
+                                                .child("type to filter |")
+                                        } else {
+                                            div().child(format!("{}|", pk.query))
+                                        }),
+                                ),
+                        );
+                    let no_match = opts.is_empty();
+                    for (idx, name) in opts {
+                        sec = sec.child(
+                            div()
+                                .id(SharedString::from(format!("pickopt{idx}")))
+                                .cursor_pointer()
+                                .px_1()
+                                .py_0p5()
+                                .text_size(px(11.0))
+                                .text_color(if cur == Some(idx) {
+                                    rgb(th.accent)
+                                } else {
+                                    rgb(th.text)
+                                })
+                                .child(name.to_string())
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    this.apply_picker(idx);
+                                    cx.notify();
+                                })),
+                        );
+                    }
+                    if no_match {
+                        sec = sec.child(
+                            div()
+                                .px_1()
+                                .text_size(px(11.0))
+                                .text_color(rgb(th.dim))
+                                .child("no match"),
+                        );
+                    }
+                    panel = panel.child(sec);
+                }
             }
         }
         panel
@@ -3142,6 +3368,164 @@ impl MemeView {
                 (chonk_core::bubble::BubbleKind::Shout, _) => chonk_core::bubble::BubbleKind::Thought,
             };
             self.invalidate();
+        }
+    }
+
+    /// Click a property value: opens (or toggles closed) the picker for
+    /// that property, pinned to the current selection.
+    fn open_picker(&mut self, kind: PickerKind) {
+        if self.picker.as_ref().is_some_and(|p| p.kind == kind) {
+            self.picker = None;
+            return;
+        }
+        let Some(layer) = self.selected else { return };
+        self.picker = Some(Picker {
+            kind,
+            layer,
+            query: String::new(),
+        });
+    }
+
+    fn query_backspace(&mut self) {
+        if let Some(p) = &mut self.picker {
+            if let Some(end) = p.query.char_indices().next_back().map(|(i, _)| i) {
+                p.query.truncate(end);
+            } else {
+                p.query.pop();
+            }
+        }
+    }
+
+    fn pick_first(&mut self) {
+        if let Some(p) = &self.picker {
+            if let Some((idx, _)) = picker_options(p.kind, &p.query).first() {
+                let idx = *idx;
+                self.apply_picker(idx);
+            }
+        }
+    }
+
+    /// Apply option `idx` (index into the kind's FULL option list) to the
+    /// pinned layer, then close. Tagged snapshot like every other edit.
+    fn apply_picker(&mut self, idx: usize) {
+        let Some(p) = &self.picker else { return };
+        let (kind, i) = (p.kind, p.layer);
+        self.snapshot_tagged(match kind {
+            PickerKind::Font => "pk-font",
+            PickerKind::Align => "pk-align",
+            PickerKind::Blend => "pk-blend",
+            PickerKind::BubbleKind => "pk-bkind",
+            PickerKind::Fill => "pk-fill",
+            PickerKind::Stroke => "pk-stroke",
+        });
+        let Some(l) = self.doc.layers.get_mut(i) else {
+            self.picker = None;
+            return;
+        };
+        match kind {
+            PickerKind::Font => {
+                if let Some(st) = match &mut l.kind {
+                    LayerKind::Text { style, .. } | LayerKind::Bubble { style, .. } => Some(style),
+                    _ => None,
+                } {
+                    if let Some(f) = FONTS.get(idx) {
+                        st.font_family = (*f).to_string();
+                    }
+                }
+            }
+            PickerKind::Align => {
+                if let Some(st) = match &mut l.kind {
+                    LayerKind::Text { style, .. } | LayerKind::Bubble { style, .. } => Some(style),
+                    _ => None,
+                } {
+                    st.align = match idx {
+                        0 => chonk_core::TextAlign::Left,
+                        2 => chonk_core::TextAlign::Right,
+                        _ => chonk_core::TextAlign::Center,
+                    };
+                }
+            }
+            PickerKind::Blend => {
+                if let Some(b) = chonk_core::BlendMode::CYCLE.get(idx) {
+                    l.blend = *b;
+                }
+            }
+            PickerKind::BubbleKind => {
+                if let LayerKind::Bubble { kind, .. } = &mut l.kind {
+                    *kind = match idx {
+                        0 => chonk_core::bubble::BubbleKind::Speech,
+                        1 => chonk_core::bubble::BubbleKind::Thought,
+                        2 => chonk_core::bubble::BubbleKind::Shout,
+                        _ => *kind,
+                    };
+                }
+            }
+            PickerKind::Fill | PickerKind::Stroke => {
+                if let Some(st) = match &mut l.kind {
+                    LayerKind::Text { style, .. } | LayerKind::Bubble { style, .. } => Some(style),
+                    _ => None,
+                } {
+                    if let Some(&(r, g, b)) = SWATCHES.get(idx) {
+                        let c = sk::Color::from_rgba8(r, g, b, 255);
+                        if kind == PickerKind::Fill {
+                            st.fill = c;
+                        } else {
+                            let w = st.stroke.map(|(_, w)| w).unwrap_or(4.0);
+                            st.stroke = Some((c, w));
+                        }
+                    }
+                }
+            }
+        }
+        self.picker = None;
+        self.invalidate();
+    }
+
+    /// Index of the layer's current value in the kind's option list, for
+    /// highlighting in the picker.
+    fn picker_current(&self, p: &Picker) -> Option<usize> {
+        let l = self.doc.layers.get(p.layer)?;
+        let style = match &l.kind {
+            LayerKind::Text { style, .. } | LayerKind::Bubble { style, .. } => Some(style),
+            _ => None,
+        };
+        match p.kind {
+            PickerKind::Font => Some(FONTS.iter().position(|f| Some(*f) == style.map(|s| s.font_family.as_str()))?),
+            PickerKind::Align => Some(match style?.align {
+                chonk_core::TextAlign::Left => 0,
+                chonk_core::TextAlign::Center => 1,
+                chonk_core::TextAlign::Right => 2,
+            }),
+            PickerKind::Blend => chonk_core::BlendMode::CYCLE
+                .iter()
+                .position(|b| *b == l.blend),
+            PickerKind::BubbleKind => match &l.kind {
+                LayerKind::Bubble { kind, .. } => Some(match kind {
+                    chonk_core::bubble::BubbleKind::Speech => 0,
+                    chonk_core::bubble::BubbleKind::Thought => 1,
+                    chonk_core::bubble::BubbleKind::Shout => 2,
+                }),
+                _ => None,
+            },
+            PickerKind::Fill | PickerKind::Stroke => {
+                let st = style?;
+                let c = if kind_is_fill(p.kind) {
+                    st.fill
+                } else {
+                    st.stroke?.0
+                };
+                let c8 = c.to_color_u8();
+                let (cr, cg, cb) = (c8.red() as i32, c8.green() as i32, c8.blue() as i32);
+                SWATCHES
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|&(_, sw)| {
+                        let (r, g, b) = *sw;
+                        let (r, g, b) = (r as i32, g as i32, b as i32);
+                        (r - cr) * (r - cr) + (g - cg) * (g - cg) + (b - cb) * (b - cb)
+                    })
+                    .map(|(i, _)| i)
+            }
         }
     }
 
@@ -3619,6 +4003,11 @@ fn main() {
             KeyBinding::new("ctrl-z", UndoText, Some(CHONK_EDIT_CTX)),
             KeyBinding::new("ctrl-y", RedoText, Some(CHONK_EDIT_CTX)),
             KeyBinding::new("ctrl-shift-z", RedoText, Some(CHONK_EDIT_CTX)),
+            // Picker: Esc closes, Enter picks the first match, Backspace
+            // edits the search query (printable keys reach the handler).
+            KeyBinding::new("escape", ClosePicker, Some(CHONK_PICKER_CTX)),
+            KeyBinding::new("enter", PickFirst, Some(CHONK_PICKER_CTX)),
+            KeyBinding::new("backspace", QueryBackspace, Some(CHONK_PICKER_CTX)),
         ]);
         // Focus the view so its key context is live from the first frame.
         view.update(cx, |v, window, cx| window.focus(&v.focus_handle, cx)).ok();

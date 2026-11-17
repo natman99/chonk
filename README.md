@@ -108,6 +108,13 @@ coalesce into one undo step):
 - **scale** / **rot** — layer transform steppers.
 - **blend** — the same 16 modes as `,`/`.`, but clickable.
 
+Click any value with a `▾` (font, align, blend, bubble kind, fill/stroke
+swatches) and a **PICK** section opens below: a search box plus the full
+option list, filtered as you type. The current value is highlighted;
+`Enter` picks the first match, `Esc` or a canvas click closes it. The
+search box reuses the canvas input plumbing, so typing works the same
+way as typing in a caption.
+
 ## Templates & batch filling
 
 A `.chonk` file with slots is a template. Mark text/image slots with `S`,
