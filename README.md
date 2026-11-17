@@ -40,6 +40,7 @@ GIF exports animate when the document contains an animated layer.
 | Caption font size | `+` / `_` (shift+`=` / shift+`-`) on the selected caption |
 | Legibility fix (fill/stroke vs background) | `L` on a selected caption |
 | Auto-place caption in clearest area | `P` |
+| Resize canvas to selected layer | `C` (first image added also adopts the canvas size) |
 | Impact mode (ALL CAPS, auto-size, outline, top band) | `I` |
 | Move caret while editing | `←` / `→`, or click in the text |
 | Paste text into a caption | `Ctrl+V` while editing (newlines kept) |

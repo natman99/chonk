@@ -276,4 +276,14 @@ impl Document {
     pub fn add_text(&mut self, text: impl Into<String>, style: TextStyle) -> &mut Layer {
         self.add_layer(LayerKind::Text { text: text.into(), style })
     }
+
+    /// Resize the canvas, clamping every layer back into bounds.
+    pub fn set_size(&mut self, width: u32, height: u32) {
+        self.width = width.max(1);
+        self.height = height.max(1);
+        for l in &mut self.layers {
+            l.transform.x = l.transform.x.clamp(0.0, self.width as f32);
+            l.transform.y = l.transform.y.clamp(0.0, self.height as f32);
+        }
+    }
 }

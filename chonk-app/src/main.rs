@@ -55,6 +55,7 @@ actions!(
         BlendPrev,
         BlendNext,
         ToggleSlot,
+        ResizeCanvas,
         LegibilityFix,
         AutoPlace,
         ImpactMode,
@@ -236,6 +237,7 @@ fn load_path(doc: &mut Document, path: &str) -> Result<Option<usize>, String> {
         *doc = chonk_core::save::load_chonk(std::path::Path::new(path))?;
         return Ok(None);
     }
+    let was_empty = doc.layers.is_empty();
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
     match ext.as_str() {
         "gif" => {
@@ -249,6 +251,24 @@ fn load_path(doc: &mut Document, path: &str) -> Result<Option<usize>, String> {
         _ => {
             let pm = chonk_core::codecs::load_image(&bytes).map_err(|e| e.to_string())?;
             doc.add_image(pm);
+        }
+    }
+    // First media into an empty document adopts the canvas size — the
+    // default 1080x1080 shouldn't fight the user's photo dimensions.
+    if was_empty {
+        if let Some((w, h)) = doc.layers.first().and_then(|l| match &l.kind {
+            LayerKind::Image { pixmap } => Some((pixmap.width(), pixmap.height())),
+            LayerKind::AnimatedImage { image } => {
+                let f = image.frame(0);
+                Some((f.width(), f.height()))
+            }
+            LayerKind::Svg { tree } => Some((
+                tree.size().width().max(1.0) as u32,
+                tree.size().height().max(1.0) as u32,
+            )),
+            LayerKind::Text { .. } => None,
+        }) {
+            doc.set_size(w, h);
         }
     }
     // Raster/vector layers enter at the bottom of the stack.
@@ -632,6 +652,14 @@ impl MemeView {
                                 snapshotted = true;
                             }
                             self.doc.add_image(pm);
+                            if self.doc.layers.len() == 1 {
+                                // First media into an empty doc adopts canvas size.
+                                let l = &self.doc.layers[0];
+                                if let LayerKind::Image { pixmap } = &l.kind {
+                                    let (w, h) = (pixmap.width(), pixmap.height());
+                                    self.doc.set_size(w, h);
+                                }
+                            }
                             self.selected = Some(0); // images enter at the bottom
                             loaded += 1;
                         }
@@ -1559,6 +1587,10 @@ impl Render for MemeView {
                 this.toggle_slot();
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &ResizeCanvas, _window, cx| {
+                this.resize_canvas_to_layer();
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &LegibilityFix, _window, cx| {
                 this.legibility_fix();
                 cx.notify();
@@ -2147,6 +2179,26 @@ impl MemeView {
         }
     }
 
+    /// C: resize the canvas to the selected layer's pixel bounds (the layer
+    /// moves to the origin and fills the canvas). Undoable.
+    fn resize_canvas_to_layer(&mut self) {
+        let Some(i) = self.selected else { return };
+        let Some((w0, h0)) = layer_size_of(&self.doc, &mut self.renderer, i) else {
+            return;
+        };
+        let scale = self.doc.layers[i].transform.scale.max(0.01);
+        let w = (w0 * scale).round().max(1.0) as u32;
+        let h = (h0 * scale).round().max(1.0) as u32;
+        self.snapshot();
+        self.doc.set_size(w, h);
+        if let Some(l) = self.doc.layers.get_mut(i) {
+            l.transform.x = 0.0;
+            l.transform.y = 0.0;
+        }
+        self.status = Some(format!("canvas: {w}×{h}"));
+        self.invalidate();
+    }
+
     /// Smart-text helpers. All snapshot first (one press = one undo step)
     /// and region-invalidate via layout-only metrics.
 
@@ -2519,6 +2571,8 @@ fn main() {
             KeyBinding::new(".", BlendNext, Some(CHONK_CTX)),
             KeyBinding::new(",", BlendPrev, Some(CHONK_CTX)),
             KeyBinding::new("s", ToggleSlot, Some(CHONK_CTX)),
+            // Resize canvas to the selected layer's bounds.
+            KeyBinding::new("c", ResizeCanvas, Some(CHONK_CTX)),
             // Smart text: L legibility fix · P auto-place · I impact mode.
             KeyBinding::new("l", LegibilityFix, Some(CHONK_CTX)),
             KeyBinding::new("p", AutoPlace, Some(CHONK_CTX)),
