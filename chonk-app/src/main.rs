@@ -2407,13 +2407,31 @@ impl MemeView {
         if !is_text {
             return;
         }
+        // fit_box captions ignore the requested size (auto-fit re-clamps it,
+        // so +/- presses just burn in dead range and the raster jitters a
+        // hair per press). The first size press releases the fit: adopt the
+        // effective rendered size, drop the box, then scale normally.
+        let effective = match self.doc.layers.get(i).map(|l| &l.kind) {
+            Some(LayerKind::Text { text, style }) if style.fit_box.is_some() => {
+                self.renderer.text.render(text, style).map(|rt| rt.font_size)
+            }
+            _ => None,
+        };
         self.snapshot_tagged("fontsize");
         let old_rect = self.layer_doc_rect(i);
         if let Some(LayerKind::Text { style, .. }) =
             self.doc.layers.get_mut(i).map(|l| &mut l.kind)
         {
+            let released = style.fit_box.take().is_some();
+            if released {
+                style.font_size = effective.unwrap_or(style.font_size);
+            }
             style.font_size = (style.font_size * factor).clamp(6.0, 2000.0);
-            self.status = Some(format!("font size: {:.0} pt", style.font_size));
+            self.status = Some(if released {
+                format!("fit box released: {:.0} pt", style.font_size)
+            } else {
+                format!("font size: {:.0} pt", style.font_size)
+            });
             self.invalidate_caption_edit(i, old_rect);
         }
     }
