@@ -6,8 +6,9 @@ use chonk_core::render::Renderer;
 use chonk_core::text::TextEngine;
 use chonk_core::tiny_skia as sk;
 use gpui::{
-    App, AsyncApp, Bounds, ClickEvent, ClipboardEntry, Context, Corners, ElementInputHandler,
-    EntityInputHandler, ExternalPaths, FocusHandle, KeyBinding, MouseButton, MouseDownEvent,
+    App, AsyncApp, Bounds, ClickEvent, ClipboardEntry, Context, Corners, CursorStyle,
+    ElementInputHandler, EntityInputHandler, ExternalPaths, FocusHandle, KeyBinding, MouseButton,
+    MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, RenderImage, ScrollDelta, ScrollEvent, SharedString,
     UTF16Selection, Window, WindowBounds, WindowOptions, actions, canvas, div, fill, point,
     prelude::*, px, rgb, size,
@@ -212,6 +213,9 @@ struct MemeView {
     /// in doc px). The dragged corner follows the mouse; the caption gets a
     /// fit_box of the new rect and its text auto-fills it.
     resize_drag: Option<(usize, (f32, f32))>,
+    /// Cursor bucket from the last mouse move (0 arrow, 1 pointing hand):
+    /// notify only on change so hover checks don't repaint every pixel.
+    cursor_bucket: u8,
     quote_mode: bool,
     playing: bool,
     frame: usize,
@@ -459,6 +463,7 @@ impl MemeView {
             pan: (0.0, 0.0),
             pan_drag: None,
             resize_drag: None,
+            cursor_bucket: 0,
             quote_mode: false,
             playing: false,
             frame: 0,
@@ -1900,6 +1905,34 @@ impl Render for MemeView {
                         cx.notify();
                     }))
                     .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                        // Hover cursor bucket: pointing hand within the
+                        // handle grab radius (constant window px, so the
+                        // affordance matches at any zoom/canvas size).
+                        let bucket = if this.resize_drag.is_some() {
+                            2
+                        } else if !this.edit_mode {
+                            match this.caption_handles() {
+                                Some(hs) => {
+                                    let wx = ev.position.x / px(1.0);
+                                    let wy = ev.position.y / px(1.0);
+                                    if hs
+                                        .iter()
+                                        .any(|(hx, hy)| (wx - hx).hypot(wy - hy) <= 9.0)
+                                    {
+                                        1
+                                    } else {
+                                        0
+                                    }
+                                }
+                                None => 0,
+                            }
+                        } else {
+                            0
+                        };
+                        if bucket != this.cursor_bucket {
+                            this.cursor_bucket = bucket;
+                            cx.notify();
+                        }
                         if let Some((sx, sy, sp)) = this.pan_drag {
                             this.pan = (
                                 sp.0 + ev.position.x / px(1.0) - sx,
@@ -2022,6 +2055,7 @@ impl Render for MemeView {
                             let busy = self.busy;
                             let caret_geom = caret_geom;
                             let disp = self.view_disp;
+                            let cursor_bucket = self.cursor_bucket;
                             move |bounds, _bounds, window, cx| {
                                 // Route typed characters (IME included) to the
                                 // view's EntityInputHandler while focused.
@@ -2030,6 +2064,14 @@ impl Render for MemeView {
                                     ElementInputHandler::new(bounds, view.clone()),
                                     cx,
                                 );
+                                // Cursor affordance: pointing hand over the
+                                // handle grab radius, closed hand while a
+                                // box resize is in flight.
+                                match cursor_bucket {
+                                    2 => window.set_window_cursor_style(CursorStyle::ClosedHand),
+                                    1 => window.set_window_cursor_style(CursorStyle::PointingHand),
+                                    _ => {}
+                                }
                                 let w = vw_px;
                                 let h = vh_px;
                                 let origin = origin_px;
