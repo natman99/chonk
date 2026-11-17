@@ -515,6 +515,14 @@ fn spawn_render_worker() -> (
     (jt, rr)
 }
 
+/// True for a caption with no manual box (grabbing its handle adopts one).
+fn style_is_plain_text(doc: &Document, i: usize) -> bool {
+    matches!(
+        doc.layers.get(i).map(|l| &l.kind),
+        Some(LayerKind::Text { style, .. }) if style.fit_box.is_none()
+    )
+}
+
 /// Untransformed layer size in document pixels (free fn so event handlers
 /// can borrow doc and renderer disjointly).
 fn layer_size_of(doc: &Document, renderer: &mut Renderer, i: usize) -> Option<(f32, f32)> {
@@ -2097,12 +2105,25 @@ impl Render for MemeView {
                                 let mdx = dx;
                                 let mdy = dy;
                                 this.snapshot();
-                                // Let the fit search fill the box: raise the
-                                // requested size to the clamp ceiling; the
-                                // binary search lands on the largest fit.
+                                // A plain caption becomes a box caption at
+                                // grab time: adopt its current ink box
+                                // FIRST, then raise the request so the fit
+                                // search fills the box. Bumping the size
+                                // without a box leaves the caption rendering
+                                // at the ceiling — a 2000pt raster on every
+                                // hover freezes the UI.
+                                let adopt = if style_is_plain_text(&this.doc, i) {
+                                    this.layer_size(i)
+                                } else {
+                                    None
+                                };
                                 if let Some(LayerKind::Text { style, .. }) =
                                     this.doc.layers.get_mut(i).map(|l| &mut l.kind)
                                 {
+                                    if let Some((w, h)) = adopt {
+                                        style.fit_box = Some((w, h));
+                                        style.max_width = Some(w);
+                                    }
                                     style.font_size = 2000.0;
                                 }
                                 this.resize_drag = Some((i, (ax, ay), (cx0 - mdx, cy0 - mdy)));

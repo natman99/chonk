@@ -170,10 +170,18 @@ impl TextEngine {
         }
         let rt = std::sync::Arc::new(self.render_uncached(text, style)?);
         let bytes = rt.pixmap.width() as usize * rt.pixmap.height() as usize * 4;
+        const CACHE_BUDGET: usize = 64 << 20;
+        if bytes > CACHE_BUDGET {
+            // A single entry bigger than the whole budget: cache it OUTSIDE
+            // the FIFO so it can neither evict the working set nor be
+            // evicted itself. Under FIFO it would be purged immediately
+            // and re-rasterized (seconds!) on every hover/repaint.
+            self.cache.insert(key, rt.clone());
+            return Some(rt);
+        }
         self.cache.insert(key.clone(), rt.clone());
         self.cache_order.push_back(key);
         self.cache_bytes += bytes;
-        const CACHE_BUDGET: usize = 64 << 20;
         while self.cache_bytes > CACHE_BUDGET {
             let Some(old_key) = self.cache_order.pop_front() else { break };
             if let Some(old) = self.cache.remove(&old_key) {
