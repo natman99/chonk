@@ -77,6 +77,10 @@ live at reduced resolution, baked at full res on export.
   blend, all kind-gated rows with tagged snapshots. Still open: flip,
   inline numeric entry, opacity row (lives in the layer row for now),
   and the shared row/field widget the template fill sidebar will reuse.
+  Picker lists are unbounded (user-verified OK while the whole sidebar
+  scrolls); if the sidebar grows more sections, give the PICK section
+  its own max-height + internal scroll so a long blend list can't push
+  the search box out of view.
   path so undo and perf stay uniform.
 - [U] Manual text boxes (user's end goal): corner-drag handles on the caption
   selection outline set a rect; the text auto-fits inside it (fit_box = box).
