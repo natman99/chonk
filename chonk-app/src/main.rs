@@ -208,6 +208,10 @@ struct MemeView {
     pan: (f32, f32),
     /// Pan gesture in flight: (start_x, start_y, start_pan).
     pan_drag: Option<(f32, f32, (f32, f32))>,
+    /// Corner-handle resize of a caption: (layer, anchor = opposite corner
+    /// in doc px). The dragged corner follows the mouse; the caption gets a
+    /// fit_box of the new rect and its text auto-fills it.
+    resize_drag: Option<(usize, (f32, f32))>,
     quote_mode: bool,
     playing: bool,
     frame: usize,
@@ -405,13 +409,20 @@ fn layer_size_of(doc: &Document, renderer: &mut Renderer, i: usize) -> Option<(f
             (pm.width() as f32, pm.height() as f32)
         }
         LayerKind::Text { text, style } => {
-            match renderer.text.render(text, style) {
-                Some(rt) if rt.pixmap.width() > 0 && rt.pixmap.height() > 0 => {
-                    (rt.pixmap.width() as f32, rt.pixmap.height() as f32)
+            // A caption with a manual box reports the BOX, not the ink:
+            // handles, outline, and hit area stay exactly where the user
+            // dragged them, independent of how the text re-fits inside.
+            if let Some((bw, bh)) = style.fit_box {
+                (bw, bh)
+            } else {
+                match renderer.text.render(text, style) {
+                    Some(rt) if rt.pixmap.width() > 0 && rt.pixmap.height() > 0 => {
+                        (rt.pixmap.width() as f32, rt.pixmap.height() as f32)
+                    }
+                    // Empty caption: placeholder box so it still has a selection
+                    // outline and stays clickable while being edited.
+                    _ => ((style.font_size * 2.0).max(60.0), style.font_size * 1.2),
                 }
-                // Empty caption: placeholder box so it still has a selection
-                // outline and stays clickable while being edited.
-                _ => ((style.font_size * 2.0).max(60.0), style.font_size * 1.2),
             }
         }
     })
@@ -447,6 +458,7 @@ impl MemeView {
             zoom: 1.0,
             pan: (0.0, 0.0),
             pan_drag: None,
+            resize_drag: None,
             quote_mode: false,
             playing: false,
             frame: 0,
@@ -867,6 +879,38 @@ impl MemeView {
         let s = self.doc.width as f32 / self.view_size.0.max(1.0);
         let sy = self.doc.height as f32 / self.view_size.1.max(1.0);
         ((wx - self.view_origin.0) * s, (wy - self.view_origin.1) * sy)
+    }
+
+    /// Doc-space rect (x0,y0,x1,y1) of the selected text caption's box.
+    fn caption_box(&mut self) -> Option<(f32, f32, f32, f32)> {
+        let i = self.selected?;
+        if !matches!(self.doc.layers[i].kind, LayerKind::Text { .. }) {
+            return None;
+        }
+        let (w, h) = self.layer_size(i)?;
+        let l = &self.doc.layers[i];
+        let s = l.transform.scale.max(0.01);
+        Some((
+            l.transform.x,
+            l.transform.y,
+            l.transform.x + w * s,
+            l.transform.y + h * s,
+        ))
+    }
+
+    /// Window-px corners of the selected caption's box (handles are drawn
+    /// and hit-tested at constant window size, so zoom/canvas size never
+    /// changes how grabbable they are).
+    fn caption_handles(&mut self) -> Option<[(f32, f32); 4]> {
+        let (x0, y0, x1, y1) = self.caption_box()?;
+        let disp = self.view_disp;
+        let (ox, oy) = self.view_origin;
+        Some([
+            (ox + x0 * disp, oy + y0 * disp),
+            (ox + x1 * disp, oy + y0 * disp),
+            (ox + x0 * disp, oy + y1 * disp),
+            (ox + x1 * disp, oy + y1 * disp),
+        ])
     }
 
     fn frame_delay_ms(&self) -> u64 {
@@ -1480,6 +1524,9 @@ impl Render for MemeView {
             let s = l.transform.scale.max(0.01);
             Some((l.transform.x, l.transform.y, w * s, h * s))
         });
+        let sel_is_text = self
+            .selected
+            .map_or(false, |i| matches!(self.doc.layers[i].kind, LayerKind::Text { .. }));
 
         // Caret geometry (doc coords) for the caption being edited;
         // None falls back to painting at the text box's right edge.
@@ -1770,6 +1817,41 @@ impl Render for MemeView {
                                 }
                             }
                         }
+                        // Corner handles on the selected caption: grab one
+                        // (9px window radius, zoom-independent) to drag a fit
+                        // box. The opposite corner anchors; text auto-fills.
+                        if !this.edit_mode {
+                            let grab = this.caption_handles().and_then(|hs| {
+                                let wx = ev.position.x / px(1.0);
+                                let wy = ev.position.y / px(1.0);
+                                hs.iter().position(|(hx, hy)| {
+                                    (wx - hx).hypot(wy - hy) <= 9.0
+                                })
+                            });
+                            if let Some(corner) = grab {
+                                let i = this.selected.unwrap();
+                                let (x0, y0, x1, y1) = this.caption_box().unwrap();
+                                // Anchor = opposite corner of the box.
+                                let anchor = match corner {
+                                    0 => (x1, y1),
+                                    1 => (x0, y1),
+                                    2 => (x1, y0),
+                                    _ => (x0, y0),
+                                };
+                                this.snapshot();
+                                // Let the fit search fill the box: raise the
+                                // requested size to the clamp ceiling; the
+                                // binary search lands on the largest fit.
+                                if let Some(LayerKind::Text { style, .. }) =
+                                    this.doc.layers.get_mut(i).map(|l| &mut l.kind)
+                                {
+                                    style.font_size = 2000.0;
+                                }
+                                this.resize_drag = Some((i, anchor));
+                                cx.notify();
+                                return;
+                            }
+                        }
                         if new_sel != this.selected {
                             this.selected = new_sel;
                             this.edit_mode = false; // selection change ends editing
@@ -1823,6 +1905,30 @@ impl Render for MemeView {
                                 sp.0 + ev.position.x / px(1.0) - sx,
                                 sp.1 + ev.position.y / px(1.0) - sy,
                             );
+                            cx.notify();
+                            return;
+                        }
+                        // Caption box resize: the dragged corner tracks the
+                        // mouse in doc space; the caption re-fits live.
+                        if let Some((layer, anchor)) = this.resize_drag {
+                            let (dx, dy) =
+                                this.to_doc(ev.position.x / px(1.0), ev.position.y / px(1.0));
+                            let (x0, x1) = if anchor.0 <= dx { (anchor.0, dx) } else { (dx, anchor.0) };
+                            let (y0, y1) = if anchor.1 <= dy { (anchor.1, dy) } else { (dy, anchor.1) };
+                            // Minimum box so the fit search never degenerates.
+                            let (x1, y1) = (x1.max(x0 + 20.0), y1.max(y0 + 20.0));
+                            if let Some(l) = this.doc.layers.get_mut(layer) {
+                                l.transform.x = x0;
+                                l.transform.y = y0;
+                                if let LayerKind::Text { style, .. } = &mut l.kind {
+                                    let s = l.transform.scale.max(0.01);
+                                    style.fit_box = Some(((x1 - x0) / s, (y1 - y0) / s));
+                                    style.max_width = Some((x1 - x0) / s);
+                                }
+                            }
+                            this.status =
+                                Some(format!("box: {}×{}", (x1 - x0) as i32, (y1 - y0) as i32));
+                            this.invalidate();
                             cx.notify();
                             return;
                         }
@@ -1882,6 +1988,7 @@ impl Render for MemeView {
                     .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| {
                         this.drag = None;
                         this.pan_drag = None;
+                        this.resize_drag = None;
                     }))
                     // Wayland/X11 file drops (gpui turns them into a drag
                     // session carrying ExternalPaths).
@@ -1961,6 +2068,26 @@ impl Render for MemeView {
                                 window.paint_quad(fill(Bounds { origin: point(x0 - t, y0 + h), size: size(w + t + t, t) }, c));
                                 window.paint_quad(fill(Bounds { origin: point(x0 - t, y0), size: size(t, h) }, c));
                                 window.paint_quad(fill(Bounds { origin: point(x0 + w, y0), size: size(t, h) }, c));
+                                // Corner handles on captions: constant 9px
+                                // window squares (grab radius matches), so
+                                // they stay usable at any zoom/canvas size.
+                                if sel_is_text {
+                                    let hs = px(9.0);
+                                    for (hx, hy) in [
+                                        (x0, y0),
+                                        (x0 + w, y0),
+                                        (x0, y0 + h),
+                                        (x0 + w, y0 + h),
+                                    ] {
+                                        window.paint_quad(fill(
+                                            Bounds {
+                                                origin: point(hx - hs / 2.0, hy - hs / 2.0),
+                                                size: size(hs, hs),
+                                            },
+                                            c,
+                                        ));
+                                    }
+                                }
                                 // Caret while editing: at the caret offset
                                 // (click/arrow positioned), else text end.
                                 if editing {
