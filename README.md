@@ -38,6 +38,9 @@ GIF exports animate when the document contains an animated layer.
 | Paste files/image/text | `Ctrl+V` with empty in-app clipboard |
 | Edit selected caption | `Enter` (inserts line breaks while editing; finish with `Esc` or click away) |
 | Caption font size | `+` / `_` (shift+`=` / shift+`-`) on the selected caption |
+| Legibility fix (fill/stroke vs background) | `L` on a selected caption |
+| Auto-place caption in clearest area | `P` |
+| Impact mode (ALL CAPS, auto-size, outline, top band) | `I` |
 | Move caret while editing | `←` / `→`, or click in the text |
 | Paste text into a caption | `Ctrl+V` while editing (newlines kept) |
 | Undo / redo **text** while editing | `Ctrl+Z` / `Ctrl+Y` (batched by typing burst; leaves the rest of the canvas alone) |

@@ -55,6 +55,9 @@ actions!(
         BlendPrev,
         BlendNext,
         ToggleSlot,
+        LegibilityFix,
+        AutoPlace,
+        ImpactMode,
         FryLayer,
         CopyLayer,
         Paste,
@@ -1555,6 +1558,18 @@ impl Render for MemeView {
                 this.toggle_slot();
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &LegibilityFix, _window, cx| {
+                this.legibility_fix();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &AutoPlace, _window, cx| {
+                this.auto_place();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ImpactMode, _window, cx| {
+                this.impact_mode();
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &FryLayer, _window, cx| {
                 this.fry_selected(cx);
                 cx.notify();
@@ -2121,6 +2136,143 @@ impl MemeView {
         }
     }
 
+    /// Smart-text helpers. All snapshot first (one press = one undo step)
+    /// and region-invalidate via layout-only metrics.
+
+    /// L: pick fill/stroke/outline that survive the background under the
+    /// selected caption.
+    fn legibility_fix(&mut self) {
+        let Some(i) = self.selected else { return };
+        if !matches!(self.doc.layers[i].kind, LayerKind::Text { .. }) {
+            return;
+        }
+        self.snapshot_tagged("legibility");
+        let old_rect = self.layer_doc_rect(i);
+        let Some((fill, stroke, sw)) =
+            chonk_core::smart::legibility_suggestion(&mut self.renderer, &self.doc, i)
+        else {
+            return;
+        };
+        if let Some(LayerKind::Text { style, .. }) =
+            self.doc.layers.get_mut(i).map(|l| &mut l.kind)
+        {
+            style.fill = fill;
+            style.stroke = Some((stroke, sw));
+            self.status = Some(format!(
+                "legibility: {} outline {:.0}px",
+                if fill.red() > 0.5 { "light fill, dark" } else { "dark fill, light" },
+                sw
+            ));
+            self.invalidate_caption_edit(i, old_rect);
+        }
+    }
+
+    /// P: move the selected caption to the clearest area of the canvas
+    /// (saliency-scored), then apply the legibility pass.
+    fn auto_place(&mut self) {
+        let Some(i) = self.selected else { return };
+        let Some((tw, th)) = self.layer_doc_rect(i).map(|r| (r.2 - r.0, r.3 - r.1)) else {
+            return;
+        };
+        if !matches!(self.doc.layers[i].kind, LayerKind::Text { .. }) {
+            return;
+        }
+        self.snapshot_tagged("autoplacement");
+        let old_rect = self.layer_doc_rect(i);
+        let Some((x, y)) =
+            chonk_core::smart::best_placement(&mut self.renderer, &self.doc, i, tw, th)
+        else {
+            return;
+        };
+        if let Some(l) = self.doc.layers.get_mut(i) {
+            l.transform.x = x;
+            l.transform.y = y;
+        }
+        self.legibility_fix(); // snapshots again; two undo steps is honest
+        self.invalidate_caption_edit(i, old_rect);
+        self.status = Some(format!("placed at ({:.0}, {:.0})", x, y));
+    }
+
+    /// I: classic meme treatment on the selected caption — ALL CAPS,
+    /// balanced wrap, size dialed to fill the canvas width, white fill +
+    /// proportional black outline, top band, centered.
+    fn impact_mode(&mut self) {
+        let Some(i) = self.selected else { return };
+        let is_text = matches!(self.doc.layers[i].kind, LayerKind::Text { .. });
+        if !is_text {
+            return;
+        }
+        self.snapshot_tagged("impact");
+        let old_rect = self.layer_doc_rect(i);
+        let dw = self.doc.width as f32;
+        let dh = self.doc.height as f32;
+        // 1) uppercase + balanced wrap at a working width.
+        let (text, mut style) = match &self.doc.layers[i].kind {
+            LayerKind::Text { text, style } => (text.to_uppercase(), style.clone()),
+            _ => return,
+        };
+        style.max_width = Some(dw * 0.9);
+        if let Some(w) = chonk_core::smart::balanced_wrap(&mut self.renderer.text, &text, &style) {
+            self.set_caption_text(i, &w);
+        } else {
+            self.set_caption_text(i, &text);
+        }
+        // 2) auto size: largest font whose wrapped block fits 90% width and
+        //    35% height (binary search on layout metrics, ~8 passes).
+        let text_now = self.selected_text().unwrap_or_default().to_string();
+        let mut lo = 8.0f32;
+        let mut hi = 400.0f32;
+        style.fill = sk::Color::from_rgba8(252, 252, 252, 255);
+        style.fit_box = None;
+        for _ in 0..9 {
+            let mid = (lo + hi) * 0.5;
+            style.font_size = mid;
+            style.stroke = Some((
+                sk::Color::from_rgba8(10, 10, 12, 230),
+                chonk_core::smart::auto_stroke_width(mid),
+            ));
+            let fits = self
+                .renderer
+                .text
+                .layout_size(&text_now, &style)
+                .is_some_and(|(w, h)| w <= dw * 0.9 && h <= dh * 0.35);
+            if fits {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        style.font_size = lo;
+        style.stroke = Some((
+            sk::Color::from_rgba8(10, 10, 12, 230),
+            chonk_core::smart::auto_stroke_width(lo),
+        ));
+        style.align = chonk_core::TextAlign::Center;
+        let (tw, _th) = self
+            .renderer
+            .text
+            .layout_size(&text_now, &style)
+            .unwrap_or((dw * 0.9, lo * 1.2));
+        if let Some(l) = self.doc.layers.get_mut(i) {
+            l.kind = LayerKind::Text { text: text_now, style };
+            l.transform.x = ((dw - tw) / 2.0).max(0.0);
+            l.transform.y = (dh * 0.03).max(0.0);
+            l.transform.scale = 1.0;
+            l.transform.rotation_deg = 0.0;
+        }
+        self.invalidate_caption_edit(i, old_rect);
+        self.status = Some(format!("impact mode: {:.0}pt", lo));
+    }
+
+    /// Replace a caption's text without touching anything else.
+    fn set_caption_text(&mut self, i: usize, text: &str) {
+        if let Some(LayerKind::Text { text: t, .. }) =
+            self.doc.layers.get_mut(i).map(|l| &mut l.kind)
+        {
+            *t = text.to_string();
+        }
+    }
+
     /// Nudge the selected caption's font size by a factor (clamped).
     /// Tagged snapshot: a held-key burst coalesces into one undo step.
     fn adjust_font_size(&mut self, factor: f32) {
@@ -2356,6 +2508,10 @@ fn main() {
             KeyBinding::new(".", BlendNext, Some(CHONK_CTX)),
             KeyBinding::new(",", BlendPrev, Some(CHONK_CTX)),
             KeyBinding::new("s", ToggleSlot, Some(CHONK_CTX)),
+            // Smart text: L legibility fix · P auto-place · I impact mode.
+            KeyBinding::new("l", LegibilityFix, Some(CHONK_CTX)),
+            KeyBinding::new("p", AutoPlace, Some(CHONK_CTX)),
+            KeyBinding::new("i", ImpactMode, Some(CHONK_CTX)),
             KeyBinding::new("f", FryLayer, Some(CHONK_CTX)),
             KeyBinding::new("ctrl-c", CopyLayer, Some(CHONK_CTX)),
             KeyBinding::new("ctrl-v", Paste, Some(CHONK_CTX)),

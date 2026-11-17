@@ -78,7 +78,7 @@ live at reduced resolution, baked at full res on export.
 - [A] Snap guides + alignment (edges/centers) — meme layouts are centered;
   make "correct" the default, not the user's job.
 
-## Cluster 4 — Smart placement engine (the "pop" cluster)
+## Cluster 4 — Smart placement engine (the "pop" cluster) — DONE (core: smart.rs)
 One analysis pass per image, several consumers. All on the worker.
 - [U] Face + eye detection: pure Rust first (e.g. `frankenstein`/Viola-Jones
   OpenCV-style cascade port, or `face-detection` crate); ONNX (ort +
@@ -203,7 +203,13 @@ aware line breaking. Do this BEFORE Cluster 6-warp and 7-glyph-explosion.
    platform watermarks tiktok/ig/yt/snap/reddit via `--watermark`).
 4. **Saliency/contrast analysis + placement suggestions + impact mode +
    balanced wrap + stroke-correct outlines** (4-lite, 5) — smart feel
-   without ML.
+   without ML. **DONE** (`chonk-core/src/smart.rs`: region stats
+   (luminance/variance/edge energy), `suggest_colors` (light-on-busy/
+   dark-on-calm), `auto_stroke_width` (5.5% of font size), DP
+   `balanced_wrap`, integral-image saliency `best_placement` with
+   classic-band preference; app keys `L` legibility fix, `P` auto-place,
+   `I` impact mode — ALL CAPS + balanced wrap + binary-search auto-size
+   to 90%w/35%h + white/black + top band, all snapshot+region-invalidated).
 5. **Face detection + bubble layers + label-this + smart placement**
    (4-full, 11).
 6. **Per-glyph text model** (8) → **warping, per-char styling** (6-warp, 5).

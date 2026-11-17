@@ -11,6 +11,7 @@ pub mod quote;
 pub mod render;
 pub mod palette;
 pub mod save;
+pub mod smart;
 pub mod template;
 pub mod svg;
 pub mod text;

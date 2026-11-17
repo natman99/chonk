@@ -588,3 +588,83 @@ fn layout_size_perf() {
         println!("size={size:>4}: layout={lay:.3}ms raster={ras:.2}ms");
     }
 }
+
+#[test]
+fn smart_text_contrast_placement_wrap() {
+    use chonk_core::smart::{best_placement, balanced_wrap, suggest_colors, region_stats};
+    use chonk_core::text::TextEngine;
+    use chonk_core::{Document, LayerKind, Renderer, TextStyle};
+
+    // --- contrast: dark busy bg -> light fill; bright calm -> dark fill.
+    let mut dark = sk::Pixmap::new(200, 200).unwrap();
+    let mut seed = 7u32;
+    for p in dark.pixels_mut().iter_mut() {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        *p = sk::PremultipliedColorU8::from_rgba(20, 20, (seed >> 24) as u8, 255).unwrap();
+    }
+    let s_dark = region_stats(&dark, 0, 0, 200, 200);
+    let (fill, _) = suggest_colors(s_dark, 72.0);
+    assert!(fill.red() > 0.5, "dark busy bg needs light fill");
+
+    let mut bright = sk::Pixmap::new(200, 200).unwrap();
+    for p in bright.pixels_mut().iter_mut() {
+        *p = sk::PremultipliedColorU8::from_rgba(245, 245, 240, 255).unwrap();
+    }
+    let s_bright = region_stats(&bright, 0, 0, 200, 200);
+    let (fill2, _) = suggest_colors(s_bright, 72.0);
+    assert!(fill2.red() < 0.2, "bright calm bg needs dark fill");
+    assert!(s_bright.edge_energy < s_dark.edge_energy, "busy > calm edges");
+
+    // --- placement: busy left half, flat right half -> caption lands right.
+    let mut doc = Document::new(1080, 1080);
+    let mut photo = sk::Pixmap::new(1080, 1080).unwrap();
+    let mut seed = 1u32;
+    for (i, p) in photo.pixels_mut().iter_mut().enumerate() {
+        let x = (i % 1080) as u32;
+        if x < 540 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            *p = sk::PremultipliedColorU8::from_rgba(
+                (seed >> 16) as u8, (seed >> 8) as u8, seed as u8, 255,
+            )
+            .unwrap();
+        } else {
+            *p = sk::PremultipliedColorU8::from_rgba(40, 40, 44, 255).unwrap();
+        }
+    }
+    doc.add_image(photo);
+    doc.add_text("caption to place", TextStyle::default());
+    let mut r = Renderer::new();
+    let (x, y) = best_placement(&mut r, &doc, 1, 500.0, 200.0).unwrap();
+    assert!(x > 540.0, "caption should land on the flat right half, got x={x}");
+    assert!(y + 200.0 <= 1080.0);
+
+    // --- balanced wrap: lines come out near-equal width.
+    let style = TextStyle {
+        font_family: "Noto Sans".into(),
+        font_size: 60.0,
+        max_width: Some(400.0),
+        ..TextStyle::default()
+    };
+    let mut eng = TextEngine::new();
+    let text = "the quick brown fox jumps over the very laziest dog in town today";
+    let wrapped = balanced_wrap(&mut eng, text, &style).expect("should wrap");
+    assert!(wrapped.contains('\n'), "expected line breaks");
+    let mut no_wrap = style.clone();
+    no_wrap.max_width = None;
+    let widths: Vec<f32> = wrapped
+        .lines()
+        .map(|l| eng.layout_size(l, &no_wrap).unwrap().0)
+        .collect();
+    let maxw = widths.iter().fold(0.0f32, |a, &b| a.max(b));
+    let minw = widths.iter().fold(f32::MAX, |a, &b| a.min(b));
+    assert!(
+        minw > maxw * 0.6,
+        "lines unbalanced: {widths:?} (max {maxw}, min {minw})"
+    );
+    // Word content preserved.
+    assert_eq!(
+        wrapped.split_whitespace().collect::<Vec<_>>().len(),
+        text.split_whitespace().count()
+    );
+    let _ = LayerKind::Text { text: String::new(), style };
+}

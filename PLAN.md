@@ -44,6 +44,10 @@ Planned / Tested-out come below. Perf numbers live in PERFORMANCE.md.
       app receives via div.on_drop::<ExternalPaths>. Needs live-user test.
 
 ## Planned
+- [x] Smart text (roadmap step 4): chonk-core/src/smart.rs — region stats,
+      suggest_colors, auto_stroke_width, DP balanced_wrap, integral-image
+      saliency best_placement. App: L legibility fix, P auto-place,
+      I impact mode (ALL CAPS + wrap + auto-size + top band).
 - [ ] Properties panel (user-requested, future): a right-side panel that lists
       the selected object's set properties and edits them inline — font size,
       font family, fill/stroke/shadow, opacity, blend, rotation, flip, slot,
