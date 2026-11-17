@@ -253,24 +253,40 @@ impl Document {
         self.layers.last_mut().unwrap()
     }
 
-    /// Raster/vector layers enter at the BOTTOM of the stack: they are
-    /// backgrounds, and captions you already placed must stay on top of
-    /// them (the meme-editor mental model).
-    pub fn add_layer_bottom(&mut self, kind: LayerKind) -> &mut Layer {
-        self.layers.insert(0, Layer::new(kind));
-        self.layers.first_mut().unwrap()
+    /// Media layers enter above any existing media but below text:
+    /// newest photo on top of older photos, captions stay readable.
+    /// Returns the landing index.
+    pub fn add_layer_media(&mut self, kind: LayerKind) -> usize {
+        let top_media = self
+            .layers
+            .iter()
+            .rposition(|l| !matches!(l.kind, LayerKind::Text { .. }));
+        let bottom_text = self
+            .layers
+            .iter()
+            .position(|l| matches!(l.kind, LayerKind::Text { .. }));
+        let idx = match top_media {
+            Some(t) => t + 1,
+            None => 0,
+        };
+        let idx = match bottom_text {
+            Some(b) => idx.min(b),
+            None => idx,
+        };
+        self.layers.insert(idx, Layer::new(kind));
+        idx
     }
 
-    pub fn add_image(&mut self, pixmap: sk::Pixmap) -> &mut Layer {
-        self.add_layer_bottom(LayerKind::Image { pixmap })
+    pub fn add_image(&mut self, pixmap: sk::Pixmap) -> usize {
+        self.add_layer_media(LayerKind::Image { pixmap })
     }
 
-    pub fn add_animated(&mut self, image: AnimatedImage) -> &mut Layer {
-        self.add_layer_bottom(LayerKind::AnimatedImage { image })
+    pub fn add_animated(&mut self, image: AnimatedImage) -> usize {
+        self.add_layer_media(LayerKind::AnimatedImage { image })
     }
 
-    pub fn add_svg(&mut self, tree: usvg::Tree) -> &mut Layer {
-        self.add_layer_bottom(LayerKind::Svg { tree })
+    pub fn add_svg(&mut self, tree: usvg::Tree) -> usize {
+        self.add_layer_media(LayerKind::Svg { tree })
     }
 
     pub fn add_text(&mut self, text: impl Into<String>, style: TextStyle) -> &mut Layer {

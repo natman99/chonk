@@ -197,6 +197,9 @@ struct MemeView {
     /// Size of the square canvas viewport in window pixels + its origin
     /// (set each render), used to map mouse coords into document space.
     view_size: (f32, f32),
+    /// Effective (post-fit_box) font sizes per layer, refreshed each render,
+    /// so the panel tag shows the size actually drawn, not the requested one.
+    font_sizes: Vec<Option<f32>>,
     /// Uniform doc-px -> window-px display scale (fit * zoom).
     view_disp: f32,
     view_origin: (f32, f32),
@@ -247,23 +250,23 @@ fn load_path(doc: &mut Document, path: &str) -> Result<Option<usize>, String> {
         .iter()
         .all(|l| matches!(l.kind, LayerKind::Text { .. }));
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
-    match ext.as_str() {
+    let idx = match ext.as_str() {
         "gif" => {
             let anim = chonk_core::codecs::load_gif(&bytes).map_err(|e| e.to_string())?;
-            doc.add_animated(anim);
+            doc.add_animated(anim)
         }
         "svg" => {
             let tree = chonk_core::svg::parse(&bytes).map_err(|e| e.to_string())?;
-            doc.add_svg(tree);
+            doc.add_svg(tree)
         }
         _ => {
             let pm = chonk_core::codecs::load_image(&bytes).map_err(|e| e.to_string())?;
-            doc.add_image(pm);
+            doc.add_image(pm)
         }
-    }
+    };
     // First media into the document adopts the canvas size.
     if image_free {
-        if let Some((w, h)) = doc.layers.first().and_then(|l| match &l.kind {
+        if let Some((w, h)) = doc.layers.get(idx).and_then(|l| match &l.kind {
             LayerKind::Image { pixmap } => Some((pixmap.width(), pixmap.height())),
             LayerKind::AnimatedImage { image } => {
                 let f = image.frame(0);
@@ -278,8 +281,8 @@ fn load_path(doc: &mut Document, path: &str) -> Result<Option<usize>, String> {
             doc.set_size(w, h);
         }
     }
-    // Raster/vector layers enter at the bottom of the stack.
-    Ok(Some(0))
+    // Media layers enter above older media, below text.
+    Ok(Some(idx))
 }
 
 /// A compositing request for the background render worker.
@@ -438,6 +441,7 @@ impl MemeView {
             dirty: false,
             dirty_region: None,
             view_size: (0.0, 0.0),
+            font_sizes: Vec::new(),
             view_disp: 1.0,
             view_origin: (0.0, 0.0),
             zoom: 1.0,
@@ -659,7 +663,7 @@ impl MemeView {
                                 self.snapshot();
                                 snapshotted = true;
                             }
-                            self.doc.add_image(pm);
+                            let idx = self.doc.add_image(pm);
                             if self
                                 .doc
                                 .layers
@@ -669,13 +673,13 @@ impl MemeView {
                                 == 1
                             {
                                 // First media into the doc adopts canvas size.
-                                let l = &self.doc.layers[0];
+                                let l = &self.doc.layers[idx];
                                 if let LayerKind::Image { pixmap } = &l.kind {
                                     let (w, h) = (pixmap.width(), pixmap.height());
                                     self.doc.set_size(w, h);
                                 }
                             }
-                            self.selected = Some(0); // images enter at the bottom
+                            self.selected = Some(idx); // images enter below captions
                             loaded += 1;
                         }
                         Err(e) => self.status = Some(format!("paste failed: {e}")),
@@ -1129,12 +1133,15 @@ impl MemeView {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let dir = std::env::var("HOME")
-            .map(|h| format!("{h}/Downloads"))
-            .unwrap_or_else(|_| ".".to_string());
+        // Default export folder: ~/Pictures/Chonk (USERPROFILE on Windows;
+        // PathBuf::join keeps the separators right on both).
+        let dir = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(|h| std::path::PathBuf::from(h).join("Pictures").join("Chonk"))
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
         std::fs::create_dir_all(&dir).ok();
-        let path = format!("{dir}/chonk-{ts}.{fmt}");
-        self.export_to(std::path::Path::new(&path), fmt);
+        let path = dir.join(format!("chonk-{ts}.{fmt}"));
+        self.export_to(&path, fmt);
     }
 
     /// Export to an explicit path (dialog save-as). Format from the caller.
@@ -1447,6 +1454,23 @@ impl Render for MemeView {
         );
         let (vw_px, vh_px) = (px(vw), px(vh));
         let origin_px = point(px(self.view_origin.0), px(self.view_origin.1));
+
+        // Effective font sizes for the panel tags: fit_box auto-fit shrinks
+        // the rendered size below style.font_size, so the requested size
+        // (e.g. 994pt) can look absurd next to what's on screen.
+        self.font_sizes = {
+            let doc = &self.doc;
+            let r = &mut self.renderer;
+            doc.layers
+                .iter()
+                .map(|l| match &l.kind {
+                    LayerKind::Text { text, style } => {
+                        r.text.render(text, style).map(|rt| rt.font_size)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
 
         // Selection outline in document coords (converted to window px in the
         // paint closure); recomputed lazily is fine — selection changes rarely.
@@ -1863,13 +1887,18 @@ impl Render for MemeView {
                     // session carrying ExternalPaths).
                     .on_drop(cx.listener(|this, paths: &ExternalPaths, _window, cx| {
                         this.snapshot();
+                        let mut loaded = 0usize;
                         for p in paths.paths() {
                             match load_path(&mut this.doc, &p.to_string_lossy()) {
                                 Ok(idx) => {
                                     this.selected = idx;
+                                    loaded += 1;
                                 }
-                                Err(e) => eprintln!("chonk: {e}"),
+                                Err(e) => this.status = Some(format!("drop failed: {e}")),
                             }
+                        }
+                        if loaded > 0 {
+                            this.status = Some(format!("imported {loaded} file(s)"));
                         }
                         this.invalidate();
                         cx.notify();
@@ -2049,7 +2078,14 @@ impl MemeView {
                     LayerKind::Text { style, .. } => div()
                         .text_size(px(10.0))
                         .text_color(rgb(th.dim))
-                        .child(format!("{:.0}pt", style.font_size))
+                        .child(format!(
+                            "{:.0}pt",
+                            self.font_sizes
+                                .get(i)
+                                .copied()
+                                .flatten()
+                                .unwrap_or(style.font_size)
+                        ))
                         .into_any(),
                     _ => div().into_any(),
                 })
@@ -2550,6 +2586,7 @@ fn main() {
                     Ok(idx) => {
                         v.selected = idx;
                         v.recomposite();
+                        v.status = Some(format!("loaded {}", label));
                     }
                     Err(e) => eprintln!("chonk: {e}"),
                 }

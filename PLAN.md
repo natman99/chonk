@@ -56,6 +56,11 @@ Planned / Tested-out come below. Perf numbers live in PERFORMANCE.md.
       note: drive it from a per-kind property descriptor so new layer kinds
       get panel rows for free; every edit routes through the same
       snapshot_tagged + invalidate_caption_edit/region path the keyboard uses.
+- [ ] Template fill mode (user-requested, queued): sidebar that swaps the layer
+      list for a slot list when a template is open — text slots as inline edit
+      fields, image slots as drop/paste/pick targets, one-click export. Web
+      meme-maker UX. Details in ROADMAP cluster 2; shares plumbing with the
+      properties panel.
 - [x] In-app text editing (v1): Enter edits the selected caption live on the
       canvas (EntityInputHandler + chonk-edit key context; append/backspace,
       IME commits).

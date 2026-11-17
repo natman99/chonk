@@ -66,8 +66,8 @@ pub fn quote_document(engine: &mut TextEngine, spec: &QuoteSpec) -> Document {
     };
     if let QuoteBackground::Image(pm) = &spec.background {
         let s = (w / pm.width() as f32).max(h / pm.height() as f32);
-        let l = doc.add_image(pm.clone());
-        l.transform = Transform {
+        let idx = doc.add_image(pm.clone());
+        doc.layers[idx].transform = Transform {
             x: (w - pm.width() as f32 * s) / 2.0,
             y: (h - pm.height() as f32 * s) / 2.0,
             scale: s,

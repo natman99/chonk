@@ -12,8 +12,8 @@ fn solid(w: u32, h: u32, c: sk::Color) -> sk::Pixmap {
 fn solid_background_and_alpha_blend() {
     let mut doc = Document::new(10, 10);
     doc.background = Background::Solid(sk::Color::from_rgba8(0, 0, 255, 255));
-    let l = doc.add_image(solid(10, 10, sk::Color::from_rgba8(255, 0, 0, 128)));
-    l.opacity = 0.5;
+    let idx = doc.add_image(solid(10, 10, sk::Color::from_rgba8(255, 0, 0, 128)));
+    doc.layers[idx].opacity = 0.5;
     let out = Renderer::new().composite(&doc);
     let p = out.pixels()[5 * 10 + 5];
     // Layer is 50%-alpha red (premul r=128) drawn at 50% opacity over opaque blue:
@@ -26,8 +26,8 @@ fn solid_background_and_alpha_blend() {
 #[test]
 fn translate_transform_positions_layer() {
     let mut doc = Document::new(20, 20);
-    let l = doc.add_image(solid(10, 10, sk::Color::from_rgba8(255, 0, 0, 255)));
-    l.transform = Transform { x: 5.0, y: 5.0, scale: 1.0, rotation_deg: 0.0 };
+    let idx = doc.add_image(solid(10, 10, sk::Color::from_rgba8(255, 0, 0, 255)));
+    doc.layers[idx].transform = Transform { x: 5.0, y: 5.0, scale: 1.0, rotation_deg: 0.0 };
     let out = Renderer::new().composite(&doc);
     assert_eq!(out.pixels()[4 * 20 + 4].alpha(), 0, "outside must be clear");
     assert_eq!(out.pixels()[10 * 20 + 10].red(), 255, "inside must be red");
@@ -37,8 +37,8 @@ fn translate_transform_positions_layer() {
 #[test]
 fn scale_transform_resizes_layer() {
     let mut doc = Document::new(20, 20);
-    let l = doc.add_image(solid(10, 10, sk::Color::from_rgba8(0, 255, 0, 255)));
-    l.transform = Transform { x: 0.0, y: 0.0, scale: 0.5, rotation_deg: 0.0 };
+    let idx = doc.add_image(solid(10, 10, sk::Color::from_rgba8(0, 255, 0, 255)));
+    doc.layers[idx].transform = Transform { x: 0.0, y: 0.0, scale: 0.5, rotation_deg: 0.0 };
     let out = Renderer::new().composite(&doc);
     assert_eq!(out.pixels()[2 * 20 + 2].green(), 255, "scaled 5x5 covers (2,2)");
     assert_eq!(out.pixels()[8 * 20 + 8].alpha(), 0, "but not (8,8)");
@@ -188,8 +188,8 @@ fn gradient_background_matches_stops() {
 fn render_region_matches_full_composite_crop() {
     let mut doc = Document::new(100, 100);
     doc.background = Background::Solid(sk::Color::from_rgba8(10, 10, 10, 255));
-    let l = doc.add_image(solid(40, 40, sk::Color::from_rgba8(255, 0, 0, 255)));
-    l.transform = Transform { x: 20.0, y: 20.0, ..Default::default() };
+    let idx = doc.add_image(solid(40, 40, sk::Color::from_rgba8(255, 0, 0, 255)));
+    doc.layers[idx].transform = Transform { x: 20.0, y: 20.0, ..Default::default() };
     let mut r = Renderer::new();
     let full = r.composite(&doc);
     let region = r.render_region(&doc, 10, 10, 60, 60);
@@ -332,8 +332,8 @@ fn template_slots_roundtrip_and_fill() {
     doc.add_image(solid(300, 200, sk::Color::from_rgba8(30, 30, 30, 255)));
     let t = doc.add_text("placeholder", TextStyle::default());
     t.slot = Some(Slot { name: "caption".into(), kind: SlotKind::Text });
-    let img = doc.add_image(solid(100, 80, sk::Color::from_rgba8(255, 0, 0, 255)));
-    img.slot = Some(Slot { name: "avatar".into(), kind: SlotKind::Image });
+    let img_idx = doc.add_image(solid(100, 80, sk::Color::from_rgba8(255, 0, 0, 255)));
+    doc.layers[img_idx].slot = Some(Slot { name: "avatar".into(), kind: SlotKind::Image });
 
     // Slots survive a .chonk roundtrip.
     let text = chonk_core::save::to_json(&doc).unwrap();
@@ -672,4 +672,20 @@ fn smart_text_contrast_placement_wrap() {
         text.split_whitespace().count()
     );
     let _ = LayerKind::Text { text: String::new(), style };
+}
+
+#[test]
+fn media_layer_placement() {
+    // New media enters above older media but below existing captions.
+    let mut doc = Document::new(100, 100);
+    let i1 = doc.add_image(solid(10, 10, sk::Color::TRANSPARENT));
+    doc.add_text("cap", TextStyle::default());
+    let i2 = doc.add_image(solid(10, 10, sk::Color::TRANSPARENT));
+    assert_eq!(i1, 0);
+    assert_eq!(i2, 1);
+    assert!(matches!(doc.layers[2].kind, LayerKind::Text { .. }));
+    // With no text at all, media stacks newest-on-top.
+    let i3 = doc.add_image(solid(10, 10, sk::Color::TRANSPARENT));
+    assert_eq!(i3, 2);
+    assert!(matches!(doc.layers[3].kind, LayerKind::Text { .. }));
 }

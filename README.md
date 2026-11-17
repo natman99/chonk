@@ -22,7 +22,7 @@ There is also a headless engine (`chonk-core`) with CLI tools:
 | Action | How |
 |---|---|
 | Open file | drag onto the window, `Ctrl+O`, or command-line argument |
-| Quick export | `E` PNG · `J` JPEG · `W` WebP · `G` GIF → `~/Downloads/chonk-<time>.<ext>` |
+| Quick export | `E` PNG · `J` JPEG · `W` WebP · `G` GIF → `~/Pictures/Chonk/chonk-<time>.<ext>` |
 | Save as… | `Ctrl+S` — choose path & format (by extension) |
 
 Supported inputs: PNG, JPEG, WebP, GIF (animated), SVG, BMP.
