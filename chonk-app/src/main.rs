@@ -1747,10 +1747,15 @@ impl Render for MemeView {
             let (sx, sy) = (l.transform.scale.max(0.01), l.transform.sy().max(0.01));
             Some((l.transform.x, l.transform.y, w * sx, h * sy))
         });
-        let sel_is_text = self.selected.map_or(false, |i| {
+        // Kinds that get corner resize handles (drawn + grabbed + cursor).
+        let sel_resizable = self.selected.map_or(false, |i| {
             matches!(
                 self.doc.layers[i].kind,
-                LayerKind::Text { .. } | LayerKind::Bubble { .. }
+                LayerKind::Text { .. }
+                    | LayerKind::Bubble { .. }
+                    | LayerKind::Image { .. }
+                    | LayerKind::AnimatedImage { .. }
+                    | LayerKind::Svg { .. }
             )
         });
 
@@ -2455,7 +2460,7 @@ impl Render for MemeView {
                                 // Corner handles on captions: constant 9px
                                 // window squares (grab radius matches), so
                                 // they stay usable at any zoom/canvas size.
-                                if sel_is_text {
+                                if sel_resizable {
                                     let hs = px(9.0);
                                     for (hx, hy) in [
                                         (x0, y0),
@@ -3751,7 +3756,7 @@ impl MemeView {
         self.snapshot();
         // The slot adopts the image's aspect (display width preserved,
         // height follows) instead of stretching the photo into the old box.
-        if chonk_core::template::fill_image_adapt(&mut self.doc, &name, &pm) {
+        if chonk_core::template::fill_image_fit(&mut self.doc, &name, &pm) {
             self.status = Some(format!("filled slot '{name}' from {path}"));
             self.recomposite();
         } else {

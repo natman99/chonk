@@ -741,13 +741,16 @@ fn image_slot_fill_adopts_aspect() {
         kind: SlotKind::Image,
 
     });
-    // A tall portrait into a wide slot: display width preserved, height
-    // adopts the image aspect (no stretch).
+    // A tall portrait into a wide slot: CONTAIN-fit, centered, aspect kept.
+    // Box 900x700, image 400x800 -> scale 0.875 (height-limited),
+    // display 350x700, centered horizontally: x = 0 + (900-350)/2.
     let tall = sk::Pixmap::new(400, 800).unwrap();
-    assert!(template::fill_image_adapt(&mut doc, "photo", &tall));
+    assert!(template::fill_image_fit(&mut doc, "photo", &tall));
     let l = &doc.layers[0];
-    assert!((l.transform.scale - 2.25).abs() < 0.001, "width preserved");
-    assert_eq!(l.transform.scale_y, None, "uniform after adapt");
+    assert!((l.transform.scale - 0.875).abs() < 0.001, "contain scale");
+    assert_eq!(l.transform.scale_y, None, "uniform after fit");
+    assert!((l.transform.x - 275.0).abs() < 0.01, "centered in slot box");
+    assert!((l.transform.y - 0.0).abs() < 0.01, "height fills box");
     if let chonk_core::LayerKind::Image { pixmap } = &l.kind {
         assert_eq!((pixmap.width(), pixmap.height()), (400, 800));
     } else {

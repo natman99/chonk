@@ -129,8 +129,10 @@ great — text-only templates are plain JSON and diff cleanly).
 - `[T]` text slot: click it and the caption jumps into editing on the
   canvas; type, paste, `Esc` when done.
 - `[I]` image slot: click to pick a file, or drag an image straight onto
-  the row. The new image scales into the slot's box — position, size and
-  style stay exactly as the template author set them.
+  the row. The photo **contain-fits** the slot's box — uniform scale,
+  centered, never stretched — and the slot's position and style stay
+  exactly as the template author set them. Want a different box? Select
+  the image on the canvas and drag its corner handles.
 - **EXPORT** fills the loop: one click writes the PNG to
   `~/Pictures/Chonk`.
 

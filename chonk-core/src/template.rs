@@ -65,20 +65,27 @@ pub fn slot_names(doc: &Document) -> Vec<(String, SlotKind)> {
         .collect()
 }
 
-/// Like [`fill_image`] but the SLOT adapts instead of the image: the
-/// pixmap is stored at the image's native size and the layer's scale is
-/// set so the display WIDTH is preserved while the height adopts the
-/// image's aspect ratio (no stretch). scale_y is cleared (uniform).
-pub fn fill_image_adapt(doc: &mut Document, name: &str, image: &sk::Pixmap) -> bool {
+/// Like [`fill_image`] but aspect-correct: the image is scaled uniformly
+/// to CONTAIN inside the slot's current display box and centered in it
+/// (letterboxed on the short axis). The pixmap is stored at the image's
+/// native size; scale/scale_y position it inside the box.
+pub fn fill_image_fit(doc: &mut Document, name: &str, image: &sk::Pixmap) -> bool {
     for l in &mut doc.layers {
         if let Some(sl) = &l.slot {
             if sl.name == name && sl.kind == SlotKind::Image {
                 if let LayerKind::Image { pixmap } = &mut l.kind {
+                    // Slot's current display box (before we swap pixels).
                     let disp_w = pixmap.width() as f32 * l.transform.scale;
+                    let disp_h = pixmap.height() as f32 * l.transform.sy();
                     *pixmap = image.clone();
-                    let s = (disp_w / image.width() as f32).max(0.0001);
+                    let iw = image.width() as f32;
+                    let ih = image.height() as f32;
+                    let s = (disp_w / iw).min(disp_h / ih).max(0.0001);
                     l.transform.scale = s;
                     l.transform.scale_y = None;
+                    // Center the contained image in the slot box.
+                    l.transform.x += (disp_w - iw * s) * 0.5;
+                    l.transform.y += (disp_h - ih * s) * 0.5;
                     return true;
                 }
             }
