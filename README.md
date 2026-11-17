@@ -34,6 +34,7 @@ GIF exports animate when the document contains an animated layer.
 |---|---|
 | Toggle quote-card mode | `Q` |
 | Add caption | `T` then **click where you want it** (`Esc` cancels) |
+| Add speech bubble | `B` then click (`Esc` cancels); cycle speech/thought/shout in the properties panel |
 | Copy / paste layer | `Ctrl+C` / `Ctrl+V` (in-app clipboard) |
 | Paste files/image/text | `Ctrl+V` with empty in-app clipboard |
 | Edit selected caption | `Enter` (inserts line breaks while editing; finish with `Esc` or click away) |
@@ -90,6 +91,22 @@ Right side, topmost layer first:
 - **EXTRACT PALETTE** pulls up to 8 dominant colors from the composite;
   click a swatch to recolor the selected caption to match the image.
 - `✕` delete.
+
+## Properties panel
+
+Select a layer and the sidebar grows a **PROPERTIES** section under the
+layer list. Every control is click-to-change and undoable (rapid clicks
+coalesce into one undo step):
+
+- **font** — cycle the five bundled families.
+- **size** — effective point size (`+`/`-`; for bubbles this is the
+  auto-fit cap).
+- **fill** / **stroke** — cycle through nine preset colors (starts from
+  the nearest match to the current one); stroke also gets a width stepper.
+- **align** — left / center / right. **shadow** — on/off.
+- **bubble** — cycle speech / thought / shout shape.
+- **scale** / **rot** — layer transform steppers.
+- **blend** — the same 16 modes as `,`/`.`, but clickable.
 
 ## Templates & batch filling
 

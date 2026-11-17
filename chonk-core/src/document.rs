@@ -105,6 +105,16 @@ pub enum LayerKind {
     AnimatedImage { image: AnimatedImage },
     Svg { tree: usvg::Tree },
     Text { text: String, style: TextStyle },
+    /// Speech/thought/shout bubble: vector shape with auto-fit text.
+    /// Box is (w, h) at (x, y); tail tip in box coordinates.
+    Bubble {
+        text: String,
+        style: TextStyle,
+        kind: crate::bubble::BubbleKind,
+        w: f32,
+        h: f32,
+        tail: (f32, f32),
+    },
 }
 
 /// Porter-Duff separable blend modes for layer compositing.
@@ -291,6 +301,19 @@ impl Document {
 
     pub fn add_text(&mut self, text: impl Into<String>, style: TextStyle) -> &mut Layer {
         self.add_layer(LayerKind::Text { text: text.into(), style })
+    }
+
+    /// Speech bubble at box (x, y, w, h) with the tail tip in box coords.
+    pub fn add_bubble(
+        &mut self,
+        text: impl Into<String>,
+        style: TextStyle,
+        kind: crate::bubble::BubbleKind,
+        w: f32,
+        h: f32,
+        tail: (f32, f32),
+    ) -> &mut Layer {
+        self.add_layer(LayerKind::Bubble { text: text.into(), style, kind, w, h, tail })
     }
 
     /// Resize the canvas, clamping every layer back into bounds.

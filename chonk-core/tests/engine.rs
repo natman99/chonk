@@ -689,3 +689,43 @@ fn media_layer_placement() {
     assert_eq!(i3, 2);
     assert!(matches!(doc.layers[3].kind, LayerKind::Text { .. }));
 }
+
+#[test]
+fn bubble_render_and_roundtrip() {
+    use chonk_core::bubble::BubbleKind;
+    let mut doc = Document::new(800, 600);
+    doc.background = Background::Solid(sk::Color::from_rgba8(30, 30, 40, 255));
+    let style = TextStyle {
+        font_family: "Noto Sans".into(),
+        font_size: 48.0,
+        fill: sk::Color::from_rgba8(0, 0, 0, 255),
+        ..TextStyle::default()
+    };
+    doc.add_bubble("hello there", style.clone(), BubbleKind::Speech, 400.0, 200.0, (120.0, 300.0));
+    doc.add_bubble("hmm", style.clone(), BubbleKind::Thought, 200.0, 160.0, (60.0, 260.0));
+    doc.add_bubble("NO", style, BubbleKind::Shout, 260.0, 180.0, (80.0, 280.0));
+    let out = Renderer::new().composite(&doc);
+    // White bubble body must appear over the dark background.
+    let white = (0..out.width()).step_by(7).filter(|x| {
+        (0..out.height()).step_by(7).any(|y| {
+            let p = out.pixel(*x, y).unwrap();
+            p.red() > 240 && p.green() > 240 && p.blue() > 240
+        })
+    }).count();
+    assert!(white > 50, "expected white bubble pixels, got {white} sample columns");
+
+    // .chonk roundtrip preserves bubble geometry.
+    let path = std::path::Path::new("/tmp/chonk-bubble-test.chonk");
+    chonk_core::save::save_chonk(&doc, path).unwrap();
+    let doc2 = chonk_core::save::load_chonk(path).unwrap();
+    assert_eq!(doc2.layers.len(), 3);
+    match &doc2.layers[0].kind {
+        LayerKind::Bubble { text, kind, w, h, tail, .. } => {
+            assert_eq!(text, "hello there");
+            assert_eq!(*kind, BubbleKind::Speech);
+            assert_eq!((*w, *h), (400.0, 200.0));
+            assert_eq!(*tail, (120.0, 300.0));
+        }
+        _ => panic!("bubble lost in roundtrip"),
+    }
+}

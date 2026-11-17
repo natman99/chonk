@@ -11,7 +11,7 @@ use gpui::{
     MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, RenderImage, ScrollDelta, ScrollEvent, SharedString,
     UTF16Selection, Window, WindowBounds, WindowOptions, actions, canvas, div, fill, point,
-    prelude::*, px, rgb, size,
+    prelude::*, px, rgb, size, Div, IntoElement,
 };
 use gpui_platform::application;
 use std::ops::Range;
@@ -25,6 +25,7 @@ actions!(
         Undo,
         Redo,
         AddText,
+        AddBubble,
         DeleteLayer,
         NudgeUp,
         NudgeDown,
@@ -100,6 +101,28 @@ fn ceil_char_boundary(s: &str, i: usize) -> usize {
 
 /// Layer panel width and the gap between canvas and panel (window px).
 const PANEL_W: f32 = 260.0;
+
+/// Bundled font families, in panel-cycle order.
+const FONTS: [&str; 5] = [
+    "Anton",
+    "Archivo Black",
+    "Noto Sans",
+    "Noto Serif",
+    "Space Mono",
+];
+
+/// Preset colors the properties panel cycles fill/stroke through.
+const SWATCHES: [(u8, u8, u8); 9] = [
+    (10, 10, 12),
+    (245, 245, 245),
+    (220, 38, 38),
+    (249, 115, 22),
+    (234, 179, 8),
+    (34, 197, 94),
+    (34, 211, 238),
+    (59, 130, 246),
+    (217, 70, 239),
+];
 const GAP: f32 = 8.0;
 
 /// Minimal theme palette. Dark is the default; a light theme is planned —
@@ -140,9 +163,22 @@ const LIGHT: Theme = Theme {
     caret: 0xc2410c,
 };
 
+/// Properties-panel row parts: dim label column, value text.
+fn pl(th: &Theme, s: &'static str) -> Div {
+    div()
+        .w(px(56.0))
+        .text_size(px(11.0))
+        .text_color(rgb(th.dim))
+        .child(s)
+}
+fn pv(th: &Theme, s: impl IntoElement) -> Div {
+    div().text_size(px(11.0)).text_color(rgb(th.text)).child(s)
+}
+
 /// Short human name for a layer row.
 fn layer_name(l: &chonk_core::document::Layer) -> String {
     match &l.kind {
+        LayerKind::Bubble { text, .. } => format!("Bubble: {}", text.trim()),
         LayerKind::Text { text, .. } => {
             let t: String = text.chars().take(18).collect();
             if text.chars().count() > 18 {
@@ -174,6 +210,8 @@ struct MemeView {
     layer_clip: Option<chonk_core::Layer>,
     /// T is armed and waiting for the placement click.
     pending_text_place: bool,
+    /// B armed: the next canvas click places a speech bubble there.
+    pending_bubble_place: bool,
     /// Per-edit-session text history: (text, caret) snapshots taken at
     /// BATCH boundaries (a burst of same-kind edits within 600ms = one
     /// batch). Ctrl+Z while editing walks these and never touches the
@@ -285,7 +323,7 @@ fn load_path(doc: &mut Document, path: &str) -> Result<Option<usize>, String> {
                 tree.size().width().max(1.0) as u32,
                 tree.size().height().max(1.0) as u32,
             )),
-            LayerKind::Text { .. } => None,
+            LayerKind::Text { .. } | LayerKind::Bubble { .. } => None,
         }) {
             doc.set_size(w, h);
         }
@@ -413,6 +451,7 @@ fn layer_size_of(doc: &Document, renderer: &mut Renderer, i: usize) -> Option<(f
             let pm = chonk_core::svg::render(tree);
             (pm.width() as f32, pm.height() as f32)
         }
+        LayerKind::Bubble { w, h, .. } => (*w, *h),
         LayerKind::Text { text, style } => {
             // A caption with a manual box reports the BOX, not the ink:
             // handles, outline, and hit area stay exactly where the user
@@ -444,6 +483,7 @@ impl MemeView {
             palette: Vec::new(),
             layer_clip: None,
             pending_text_place: false,
+            pending_bubble_place: false,
             text_undo: Vec::new(),
             text_redo: Vec::new(),
             last_text_edit: None,
@@ -592,6 +632,12 @@ impl MemeView {
         self.recomposite();
     }
 
+    /// B arms bubble placement: the next canvas click drops a bubble.
+    fn add_bubble(&mut self) {
+        self.pending_bubble_place = true;
+        self.status = Some("click to place a speech bubble (Esc cancels)".into());
+    }
+
     /// T arms placement mode: the next canvas click drops a caption there.
     fn add_text(&mut self) {
         self.pending_text_place = true;
@@ -623,6 +669,36 @@ impl MemeView {
         self.selected = Some(self.doc.layers.len() - 1);
         // Go straight into editing: an empty caption shows its placeholder
         // box and is pruned if left empty on finish (no ghost layers).
+        self.caret_pos = 0;
+        self.edit_mode = true;
+        self.recomposite();
+    }
+
+    fn place_bubble_at(&mut self, dx: f32, dy: f32) {
+        self.pending_bubble_place = false;
+        self.snapshot();
+        let bw = (self.doc.width as f32 * 0.4).clamp(160.0, 900.0);
+        let bh = (self.doc.height as f32 * 0.25).clamp(120.0, 600.0);
+        let x = (dx - bw / 2.0).max(0.0);
+        let y = (dy - bh / 2.0).max(0.0);
+        self.doc.add_bubble(
+            "",
+            TextStyle {
+                font_family: "Noto Sans".into(),
+                font_size: 48.0,
+                fill: sk::Color::from_rgba8(10, 10, 12, 255),
+                ..TextStyle::default()
+            },
+            chonk_core::bubble::BubbleKind::Speech,
+            bw,
+            bh,
+            (bw * 0.30, bh * 1.35),
+        );
+        if let Some(l) = self.doc.layers.last_mut() {
+            l.transform.x = x;
+            l.transform.y = y;
+        }
+        self.selected = Some(self.doc.layers.len() - 1);
         self.caret_pos = 0;
         self.edit_mode = true;
         self.recomposite();
@@ -890,7 +966,10 @@ impl MemeView {
     /// Doc-space rect (x0,y0,x1,y1) of the selected text caption's box.
     fn caption_box(&mut self) -> Option<(f32, f32, f32, f32)> {
         let i = self.selected?;
-        if !matches!(self.doc.layers[i].kind, LayerKind::Text { .. }) {
+        if !matches!(
+            self.doc.layers[i].kind,
+            LayerKind::Text { .. } | LayerKind::Bubble { .. }
+        ) {
             return None;
         }
         let (w, h) = self.layer_size(i)?;
@@ -1024,7 +1103,7 @@ impl MemeView {
     fn selected_text(&self) -> Option<&str> {
         let i = self.selected?;
         match &self.doc.layers.get(i)?.kind {
-            LayerKind::Text { text, .. } => Some(text),
+            LayerKind::Text { text, .. } | LayerKind::Bubble { text, .. } => Some(text),
             _ => None,
         }
     }
@@ -1057,7 +1136,7 @@ impl MemeView {
         };
         self.last_text_edit = Some((now, is_insert));
         if fresh {
-            if let Some(LayerKind::Text { text, .. }) =
+            if let Some(LayerKind::Text { text, .. } | LayerKind::Bubble { text, .. }) =
                 self.doc.layers.get(i).map(|l| &l.kind)
             {
                 self.text_undo.push((text.clone(), self.caret_pos));
@@ -1075,7 +1154,7 @@ impl MemeView {
         let Some(i) = self.selected else { return };
         let Some((prev, caret)) = self.text_undo.pop() else { return };
         let old_rect = self.layer_doc_rect(i);
-        if let Some(LayerKind::Text { text, .. }) =
+        if let Some(LayerKind::Text { text, .. } | LayerKind::Bubble { text, .. }) =
             self.doc.layers.get_mut(i).map(|l| &mut l.kind)
         {
             self.text_redo.push((text.clone(), self.caret_pos));
@@ -1110,8 +1189,16 @@ impl MemeView {
             return None;
         }
         let i = self.selected?;
-        let (text, style) = match self.doc.layers.get(i).map(|l| l.kind.clone()) {
-            Some(LayerKind::Text { text, style }) => (text, style),
+        let kind = self.doc.layers.get(i).map(|l| l.kind.clone())?;
+        // Bubbles render their text centered inside the box; the caret
+        // geometry must account for that inner offset.
+        let (text, style, ix, iy) = match &kind {
+            LayerKind::Text { text, style } => (text.clone(), style.clone(), 0.0f32, 0.0f32),
+            LayerKind::Bubble { text, style, kind, w, h, .. } => {
+                let (ts, _rt, tx, ty) =
+                    chonk_core::bubble::inner_text_layout(&mut self.texts, *kind, text, style, *w, *h)?;
+                (text.clone(), ts, tx, ty)
+            }
             _ => return None,
         };
         let (lx, ly, s) = self
@@ -1121,14 +1208,24 @@ impl MemeView {
             .map(|l| (l.transform.x, l.transform.y, l.transform.scale.max(0.01)))
             .unwrap_or((0.0, 0.0, 1.0));
         let (x, y_top, h) = self.texts.caret_geometry(&text, &style, self.caret_pos)?;
-        Some((lx + x * s, ly + y_top * s, h * s))
+        Some((lx + (ix + x) * s, ly + (iy + y_top) * s, h * s))
     }
 
     /// Move the caret to the glyph nearest a document-space point.
     fn position_caret_at(&mut self, doc_x: f32, doc_y: f32) {
         let Some(i) = self.selected else { return };
-        let (text, style) = match self.doc.layers.get(i).map(|l| l.kind.clone()) {
-            Some(LayerKind::Text { text, style }) => (text, style),
+        let kind = match self.doc.layers.get(i).map(|l| l.kind.clone()) {
+            Some(k) => k,
+            None => return,
+        };
+        let (text, style, ix, iy) = match &kind {
+            LayerKind::Text { text, style } => (text.clone(), style.clone(), 0.0f32, 0.0f32),
+            LayerKind::Bubble { text, style, kind, w, h, .. } => {
+                match chonk_core::bubble::inner_text_layout(&mut self.texts, *kind, text, style, *w, *h) {
+                    Some((ts, _rt, tx, ty)) => (text.clone(), ts, tx, ty),
+                    None => (text.clone(), style.clone(), 0.0, 0.0),
+                }
+            }
             _ => return,
         };
         let (lx, ly, s) = self
@@ -1137,7 +1234,10 @@ impl MemeView {
             .get(i)
             .map(|l| (l.transform.x, l.transform.y, l.transform.scale.max(0.01)))
             .unwrap_or((0.0, 0.0, 1.0));
-        if let Some(idx) = self.texts.hit_byte(&text, &style, (doc_x - lx) / s, (doc_y - ly) / s) {
+        if let Some(idx) = self
+            .texts
+            .hit_byte(&text, &style, (doc_x - lx) / s - ix, (doc_y - ly) / s - iy)
+        {
             self.caret_pos = floor_char_boundary(&text, idx.min(text.len()));
         }
     }
@@ -1166,7 +1266,7 @@ impl MemeView {
     fn prune_empty_caption(&mut self) {
         if let Some(i) = self.selected {
             let empty = self.doc.layers.get(i).is_some_and(|l| {
-                matches!(&l.kind, LayerKind::Text { text, .. } if text.trim().is_empty())
+                matches!(&l.kind, LayerKind::Text { text, .. } | LayerKind::Bubble { text, .. } if text.trim().is_empty())
             });
             if empty {
                 self.doc.layers.remove(i);
@@ -1307,7 +1407,7 @@ impl MemeView {
             }
             self.begin_text_batch(false);
             let old_rect = self.layer_doc_rect(i);
-            if let Some(LayerKind::Text { text, .. }) = self.doc.layers.get_mut(i).map(|l| &mut l.kind) {
+            if let Some(LayerKind::Text { text, .. } | LayerKind::Bubble { text, .. }) = self.doc.layers.get_mut(i).map(|l| &mut l.kind) {
                 let prev = floor_char_boundary(text, pos - 1);
                 let prev = if prev == pos { prev.saturating_sub(1) } else { prev };
                 if text.is_char_boundary(prev) {
@@ -1419,7 +1519,7 @@ impl EntityInputHandler for MemeView {
         self.begin_text_batch(true);
         if let Some(i) = self.selected {
             let old_rect = self.layer_doc_rect(i);
-            if let Some(LayerKind::Text { text: t, .. }) =
+            if let Some(LayerKind::Text { text: t, .. } | LayerKind::Bubble { text: t, .. }) =
                 self.doc.layers.get_mut(i).map(|l| &mut l.kind)
             {
                 match range {
@@ -1517,6 +1617,14 @@ impl Render for MemeView {
                     LayerKind::Text { text, style } => {
                         r.text.render(text, style).map(|rt| rt.font_size)
                     }
+                    LayerKind::Bubble { text, style, kind, w, h, .. } => {
+                        let ts = chonk_core::bubble::inner_text_layout(
+                            &mut r.text, *kind, text, style, *w, *h,
+                        )
+                        .map(|(ts, _, _, _)| ts)
+                        .unwrap_or_else(|| style.clone());
+                        r.text.render(text, &ts).map(|rt| rt.font_size)
+                    }
                     _ => None,
                 })
                 .collect()
@@ -1530,9 +1638,12 @@ impl Render for MemeView {
             let s = l.transform.scale.max(0.01);
             Some((l.transform.x, l.transform.y, w * s, h * s))
         });
-        let sel_is_text = self
-            .selected
-            .map_or(false, |i| matches!(self.doc.layers[i].kind, LayerKind::Text { .. }));
+        let sel_is_text = self.selected.map_or(false, |i| {
+            matches!(
+                self.doc.layers[i].kind,
+                LayerKind::Text { .. } | LayerKind::Bubble { .. }
+            )
+        });
 
         // Caret geometry (doc coords) for the caption being edited;
         // None falls back to painting at the text box's right edge.
@@ -1720,6 +1831,10 @@ impl Render for MemeView {
                 this.add_text();
                     cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &AddBubble, _window, cx| {
+                this.add_bubble();
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &CopyLayer, _window, cx| {
                 this.copy_layer();
                 cx.notify();
@@ -1729,8 +1844,9 @@ impl Render for MemeView {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &CancelPending, _window, cx| {
-                if this.pending_text_place {
+                if this.pending_text_place || this.pending_bubble_place {
                     this.pending_text_place = false;
+                    this.pending_bubble_place = false;
                     this.status = Some("placement cancelled".into());
                     cx.notify();
                 }
@@ -1786,6 +1902,11 @@ impl Render for MemeView {
                             cx.notify();
                             return;
                         }
+                        if this.pending_bubble_place {
+                            this.place_bubble_at(dx, dy);
+                            cx.notify();
+                            return;
+                        }
                         // Topmost wins; Alt+click steps DOWN through the
                         // stack at this point (Illustrator/Inkscape style).
                         let stack = this.hit_stack(dx, dy);
@@ -1816,7 +1937,10 @@ impl Render for MemeView {
                         // caret instead of dragging (exit editing to drag).
                         if this.edit_mode && new_sel == this.selected {
                             if let Some(i) = new_sel {
-                                if matches!(this.doc.layers[i].kind, LayerKind::Text { .. }) {
+                                if matches!(
+                                    this.doc.layers[i].kind,
+                                    LayerKind::Text { .. } | LayerKind::Bubble { .. }
+                                ) {
                                     this.position_caret_at(dx, dy);
                                     cx.notify();
                                     return;
@@ -1966,10 +2090,18 @@ impl Render for MemeView {
                             if let Some(l) = this.doc.layers.get_mut(layer) {
                                 l.transform.x = x0;
                                 l.transform.y = y0;
-                                if let LayerKind::Text { style, .. } = &mut l.kind {
-                                    let s = l.transform.scale.max(0.01);
-                                    style.fit_box = Some(((x1 - x0) / s, (y1 - y0) / s));
-                                    style.max_width = Some((x1 - x0) / s);
+                                match &mut l.kind {
+                                    LayerKind::Text { style, .. } => {
+                                        let s = l.transform.scale.max(0.01);
+                                        style.fit_box = Some(((x1 - x0) / s, (y1 - y0) / s));
+                                        style.max_width = Some((x1 - x0) / s);
+                                    }
+                                    LayerKind::Bubble { w, h, .. } => {
+                                        let s = l.transform.scale.max(0.01);
+                                        *w = (x1 - x0) / s;
+                                        *h = (y1 - y0) / s;
+                                    }
+                                    _ => {}
                                 }
                             }
                             this.status =
@@ -2257,7 +2389,7 @@ impl MemeView {
                 )
                 .child(match &l.kind {
                     // Font size tag on captions (+ / _ adjusts the selected one).
-                    LayerKind::Text { style, .. } => div()
+                    LayerKind::Text { style, .. } | LayerKind::Bubble { style, .. } => div()
                         .text_size(px(10.0))
                         .text_color(rgb(th.dim))
                         .child(format!(
@@ -2390,6 +2522,438 @@ impl MemeView {
                             }))
                     })),
             );
+        // --- PROPERTIES: per-kind rows for the selected layer. Every
+        // arrow routes through a tagged-snapshot mutator, so click-spam
+        // coalesces into one undo step and the canvas stays live.
+        panel = panel.child(
+            div()
+                .px_2()
+                .pt_2()
+                .pb_1()
+                .text_size(px(12.0))
+                .text_color(rgb(th.dim))
+                .child("PROPERTIES"),
+        );
+        match self.selected {
+            None => {
+                panel = panel.child(
+                    div()
+                        .px_2()
+                        .pb_2()
+                        .text_size(px(11.0))
+                        .text_color(rgb(th.dim))
+                        .child("select a layer to edit its properties"),
+                );
+            }
+            Some(i) => {
+                let l = &self.doc.layers[i];
+                let textlike =
+                    matches!(l.kind, LayerKind::Text { .. } | LayerKind::Bubble { .. });
+                let style = match &l.kind {
+                    LayerKind::Text { style, .. } | LayerKind::Bubble { style, .. } => {
+                        Some(style.clone())
+                    }
+                    _ => None,
+                };
+                let kind_s = match &l.kind {
+                    LayerKind::Bubble { kind, .. } => Some(match kind {
+                        chonk_core::bubble::BubbleKind::Speech => "speech",
+                        chonk_core::bubble::BubbleKind::Thought => "thought",
+                        chonk_core::bubble::BubbleKind::Shout => "shout",
+                    }),
+                    _ => None,
+                };
+                let eff = self.font_sizes.get(i).copied().flatten();
+                let mut rows = div().flex().flex_col().pb_2();
+                if let Some(st) = &style {
+                    // font family
+                    rows = rows.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py_0p5()
+                            .child(pl(&th, "font"))
+                            .child(
+                                div()
+                                    .id("prop-font-d")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("<")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.cycle_font(-1);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(pv(&th, st.font_family.clone()))
+                            .child(
+                                div()
+                                    .id("prop-font-i")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child(">")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.cycle_font(1);
+                                        cx.notify();
+                                    })),
+                            ),
+                    );
+                    // font size (effective; bubbles: the auto-fit cap)
+                    let size_v = match eff {
+                        Some(e) => format!("{e:.0}pt"),
+                        None => format!("{:.0}pt", st.font_size),
+                    };
+                    rows = rows.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py_0p5()
+                            .child(pl(&th, "size"))
+                            .child(
+                                div()
+                                    .id("prop-size-d")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("-")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.adjust_font_size(1.0 / 1.15);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(pv(&th, size_v))
+                            .child(
+                                div()
+                                    .id("prop-size-i")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("+")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.adjust_font_size(1.15);
+                                        cx.notify();
+                                    })),
+                            ),
+                    );
+                    // fill color
+                    let f8 = st.fill.to_color_u8();
+                    let fhex = ((f8.red() as u32) << 16) | ((f8.green() as u32) << 8) | f8.blue() as u32;
+                    rows = rows.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py_0p5()
+                            .child(pl(&th, "fill"))
+                            .child(
+                                div()
+                                    .id("prop-fill-d")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("<")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.cycle_color(0, -1);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .w(px(12.0))
+                                    .h(px(12.0))
+                                    .bg(rgb(fhex))
+                                    .child(div().w(px(12.)).h(px(12.)).bg(rgb(fhex))),
+                            )
+                            .child(
+                                div()
+                                    .id("prop-fill-i")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child(">")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.cycle_color(0, 1);
+                                        cx.notify();
+                                    })),
+                            ),
+                    );
+                    // stroke color + width
+                    let (shex, sw) = match st.stroke {
+                        Some((c, w)) => {
+                            let s8 = c.to_color_u8();
+                            (
+                                Some(
+                                    ((s8.red() as u32) << 16)
+                                        | ((s8.green() as u32) << 8)
+                                        | s8.blue() as u32,
+                                ),
+                                w,
+                            )
+                        }
+                        None => (None, 0.0),
+                    };
+                    rows = rows.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py_0p5()
+                            .child(pl(&th, "stroke"))
+                            .child(
+                                div()
+                                    .id("prop-stroke-d")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("<")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.cycle_color(1, -1);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(match shex {
+                                Some(h) => div()
+                                    .w(px(12.0))
+                                    .h(px(12.0))
+                                    .bg(rgb(h))
+                                    .child(div().w(px(12.)).h(px(12.)).bg(rgb(h))),
+                                None => div()
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(th.dim))
+                                    .child("none"),
+                            })
+                            .child(
+                                div()
+                                    .id("prop-stroke-i")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child(">")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.cycle_color(1, 1);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("prop-sw-d")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("-")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.adjust_stroke_width(-2.0);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(pv(&th, format!("{sw:.0}")))
+                            .child(
+                                div()
+                                    .id("prop-sw-i")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("+")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.adjust_stroke_width(2.0);
+                                        cx.notify();
+                                    })),
+                            ),
+                    );
+                    // alignment + shadow
+                    rows = rows.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py_0p5()
+                            .child(pl(&th, "align"))
+                            .child(
+                                div()
+                                    .id("prop-align")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("< >")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.cycle_align();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(pv(
+                                &th,
+                                match st.align {
+                                    chonk_core::TextAlign::Left => "left",
+                                    chonk_core::TextAlign::Center => "center",
+                                    chonk_core::TextAlign::Right => "right",
+                                },
+                            ))
+                            .child(
+                                div()
+                                    .id("prop-shadow")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("shadow")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.toggle_shadow();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(pv(&th, if st.shadow.is_some() { "on" } else { "off" })),
+                    );
+                }
+                if let Some(ks) = kind_s {
+                    rows = rows.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py_0p5()
+                            .child(pl(&th, "bubble"))
+                            .child(
+                                div()
+                                    .id("prop-bkind-d")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("<")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.cycle_bubble_kind(-1);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(pv(&th, ks))
+                            .child(
+                                div()
+                                    .id("prop-bkind-i")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child(">")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.cycle_bubble_kind(1);
+                                        cx.notify();
+                                    })),
+                            ),
+                    );
+                }
+                // transform + blend rows apply to every layer kind.
+                rows = rows
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py_0p5()
+                            .child(pl(&th, "scale"))
+                            .child(
+                                div()
+                                    .id("prop-scale-d")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("-")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.adjust_scale(1.0 / 1.1);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(pv(&th, format!("{:.0}%", l.transform.scale * 100.0)))
+                            .child(
+                                div()
+                                    .id("prop-scale-i")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("+")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.adjust_scale(1.1);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("prop-rot-d")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("rot-")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.adjust_rotation(-15.0);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(pv(&th, format!("{:.0}deg", l.transform.rotation_deg)))
+                            .child(
+                                div()
+                                    .id("prop-rot-i")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("rot+")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.adjust_rotation(15.0);
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py_0p5()
+                            .child(pl(&th, "blend"))
+                            .child(
+                                div()
+                                    .id("prop-blend-d")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("<")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.cycle_blend(-1);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(pv(&th, l.blend.short_name().to_string()))
+                            .child(
+                                div()
+                                    .id("prop-blend-i")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child(">")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.cycle_blend(1);
+                                        cx.notify();
+                                    })),
+                            ),
+                    );
+                let _ = textlike;
+                panel = panel.child(rows);
+            }
+        }
         panel
     }
 
@@ -2400,7 +2964,7 @@ impl MemeView {
         };
         let Some(i) = self.selected else { return };
         self.snapshot();
-        if let Some(chonk_core::LayerKind::Text { style, .. }) =
+        if let Some(chonk_core::LayerKind::Text { style, .. } | chonk_core::LayerKind::Bubble { style, .. }) =
             self.doc.layers.get_mut(i).map(|l| &mut l.kind)
         {
             style.fill = c;
@@ -2414,6 +2978,168 @@ impl MemeView {
             self.snapshot_tagged("opacity");
             if let Some(l) = self.doc.layers.get_mut(i) {
                 l.opacity = (l.opacity + delta).clamp(0.05, 1.0);
+                self.invalidate();
+            }
+        }
+    }
+
+    /// --- Properties panel mutators -------------------------------------
+    /// Every one snapshots (tagged, so click-spam coalesces into one undo
+    /// step) and invalidates. New layer kinds plug in by extending the
+    /// style/transform arms below; the panel rows are kind-gated.
+
+    fn cycle_font(&mut self, dir: i32) {
+        let Some(i) = self.selected else { return };
+        self.snapshot_tagged("font");
+        let Some(l) = self.doc.layers.get_mut(i) else {
+            return;
+        };
+        let style = match &mut l.kind {
+            LayerKind::Text { style, .. } | LayerKind::Bubble { style, .. } => style,
+            _ => return,
+        };
+        let pos = FONTS
+            .iter()
+            .position(|f| *f == style.font_family)
+            .unwrap_or(0);
+        let n = FONTS.len() as i64;
+        style.font_family = FONTS[((pos as i64 + dir as i64).rem_euclid(n)) as usize].to_string();
+        self.invalidate();
+    }
+
+    /// Cycle fill/stroke through the preset swatches, advancing from the
+    /// nearest current color so the first click is a small hop.
+    fn cycle_color(&mut self, which: u8, dir: i32) {
+        let Some(i) = self.selected else { return };
+        self.snapshot_tagged(if which == 0 { "fill" } else { "stroke" });
+        let Some(l) = self.doc.layers.get_mut(i) else {
+            return;
+        };
+        let style = match &mut l.kind {
+            LayerKind::Text { style, .. } | LayerKind::Bubble { style, .. } => style,
+            _ => return,
+        };
+        let cur = match which {
+            0 => style.fill,
+            _ => match style.stroke {
+                Some((c, _)) => c,
+                None => sk::Color::from_rgba8(0, 0, 0, 255),
+            },
+        };
+        let c8 = cur.to_color_u8();
+        let (cr, cg, cb) = (c8.red() as i32, c8.green() as i32, c8.blue() as i32);
+        let pos = SWATCHES
+            .iter()
+            .enumerate()
+            .min_by_key(|&(_, sw)| {
+                let (r, g, b) = *sw;
+                let (r, g, b) = (r as i32, g as i32, b as i32);
+                (r - cr) * (r - cr) + (g - cg) * (g - cg) + (b - cb) * (b - cb)
+            })
+            .map(|(p, _)| p)
+            .unwrap_or(0);
+        let n = SWATCHES.len() as i64;
+        let (r, g, b) = SWATCHES[((pos as i64 + dir as i64).rem_euclid(n)) as usize];
+        let c = sk::Color::from_rgba8(r, g, b, 255);
+        match which {
+            0 => style.fill = c,
+            _ => {
+                let w = style.stroke.map(|(_, w)| w).unwrap_or(4.0);
+                style.stroke = Some((c, w));
+            }
+        }
+        self.invalidate();
+    }
+
+    fn adjust_stroke_width(&mut self, delta: f32) {
+        let Some(i) = self.selected else { return };
+        self.snapshot_tagged("strokew");
+        let Some(l) = self.doc.layers.get_mut(i) else {
+            return;
+        };
+        let style = match &mut l.kind {
+            LayerKind::Text { style, .. } | LayerKind::Bubble { style, .. } => style,
+            _ => return,
+        };
+        let (c, w) = style.stroke.unwrap_or((sk::Color::from_rgba8(0, 0, 0, 255), 0.0));
+        style.stroke = Some((c, (w + delta).clamp(0.0, 60.0)));
+        self.invalidate();
+    }
+
+    fn cycle_align(&mut self) {
+        let Some(i) = self.selected else { return };
+        self.snapshot_tagged("align");
+        let Some(l) = self.doc.layers.get_mut(i) else {
+            return;
+        };
+        let style = match &mut l.kind {
+            LayerKind::Text { style, .. } | LayerKind::Bubble { style, .. } => style,
+            _ => return,
+        };
+        style.align = match style.align {
+            chonk_core::TextAlign::Left => chonk_core::TextAlign::Center,
+            chonk_core::TextAlign::Center => chonk_core::TextAlign::Right,
+            chonk_core::TextAlign::Right => chonk_core::TextAlign::Left,
+        };
+        self.invalidate();
+    }
+
+    fn toggle_shadow(&mut self) {
+        let Some(i) = self.selected else { return };
+        self.snapshot_tagged("shadow");
+        let Some(l) = self.doc.layers.get_mut(i) else {
+            return;
+        };
+        let style = match &mut l.kind {
+            LayerKind::Text { style, .. } | LayerKind::Bubble { style, .. } => style,
+            _ => return,
+        };
+        style.shadow = match style.shadow {
+            Some(_) => None,
+            None => Some(chonk_core::Shadow {
+                dx: 4.0,
+                dy: 4.0,
+                blur: 0.0,
+                color: sk::Color::from_rgba8(0, 0, 0, 160),
+            }),
+        };
+        self.invalidate();
+    }
+
+    fn cycle_bubble_kind(&mut self, dir: i32) {
+        let Some(i) = self.selected else { return };
+        self.snapshot_tagged("bkind");
+        if let Some(LayerKind::Bubble { kind, .. }) =
+            self.doc.layers.get_mut(i).map(|l| &mut l.kind)
+        {
+            let cur = *kind;
+            *kind = match (cur, dir) {
+                (chonk_core::bubble::BubbleKind::Speech, d) if d > 0 => chonk_core::bubble::BubbleKind::Thought,
+                (chonk_core::bubble::BubbleKind::Speech, _) => chonk_core::bubble::BubbleKind::Shout,
+                (chonk_core::bubble::BubbleKind::Thought, d) if d > 0 => chonk_core::bubble::BubbleKind::Shout,
+                (chonk_core::bubble::BubbleKind::Thought, _) => chonk_core::bubble::BubbleKind::Speech,
+                (chonk_core::bubble::BubbleKind::Shout, d) if d > 0 => chonk_core::bubble::BubbleKind::Speech,
+                (chonk_core::bubble::BubbleKind::Shout, _) => chonk_core::bubble::BubbleKind::Thought,
+            };
+            self.invalidate();
+        }
+    }
+
+    fn adjust_rotation(&mut self, delta: f32) {
+        if let Some(i) = self.selected {
+            self.snapshot_tagged("rot");
+            if let Some(l) = self.doc.layers.get_mut(i) {
+                l.transform.rotation_deg = (l.transform.rotation_deg + delta).rem_euclid(360.0);
+                self.invalidate();
+            }
+        }
+    }
+
+    fn adjust_scale(&mut self, factor: f32) {
+        if let Some(i) = self.selected {
+            self.snapshot_tagged("scale");
+            if let Some(l) = self.doc.layers.get_mut(i) {
+                l.transform.scale = (l.transform.scale * factor).clamp(0.02, 50.0);
                 self.invalidate();
             }
         }
@@ -2574,7 +3300,7 @@ impl MemeView {
 
     /// Replace a caption's text without touching anything else.
     fn set_caption_text(&mut self, i: usize, text: &str) {
-        if let Some(LayerKind::Text { text: t, .. }) =
+        if let Some(LayerKind::Text { text: t, .. } | LayerKind::Bubble { text: t, .. }) =
             self.doc.layers.get_mut(i).map(|l| &mut l.kind)
         {
             *t = text.to_string();
@@ -2585,7 +3311,10 @@ impl MemeView {
     /// Tagged snapshot: a held-key burst coalesces into one undo step.
     fn adjust_font_size(&mut self, factor: f32) {
         let Some(i) = self.selected else { return };
-        let is_text = matches!(self.doc.layers[i].kind, chonk_core::LayerKind::Text { .. });
+        let is_text = matches!(
+            self.doc.layers[i].kind,
+            chonk_core::LayerKind::Text { .. } | chonk_core::LayerKind::Bubble { .. }
+        );
         if !is_text {
             return;
         }
@@ -2601,6 +3330,15 @@ impl MemeView {
         };
         self.snapshot_tagged("fontsize");
         let old_rect = self.layer_doc_rect(i);
+        if let Some(LayerKind::Bubble { style, .. }) =
+            self.doc.layers.get_mut(i).map(|l| &mut l.kind)
+        {
+            // Bubble text auto-fits to the box; font_size is its CAP.
+            style.font_size = (style.font_size * factor).clamp(6.0, 2000.0);
+            self.status = Some(format!("bubble size cap: {:.0} pt", style.font_size));
+            self.invalidate_caption_edit(i, old_rect);
+            return;
+        }
         if let Some(LayerKind::Text { style, .. }) =
             self.doc.layers.get_mut(i).map(|l| &mut l.kind)
         {
@@ -2693,7 +3431,8 @@ impl MemeView {
                 l.slot = None;
             } else {
                 let kind = match &l.kind {
-                    chonk_core::LayerKind::Text { .. } => chonk_core::SlotKind::Text,
+                    chonk_core::LayerKind::Text { .. }
+                    | chonk_core::LayerKind::Bubble { .. } => chonk_core::SlotKind::Text,
                     chonk_core::LayerKind::Image { .. }
                     | chonk_core::LayerKind::AnimatedImage { .. } => chonk_core::SlotKind::Image,
                     chonk_core::LayerKind::Svg { .. } => return,
@@ -2798,6 +3537,8 @@ fn main() {
         cx.bind_keys([
             KeyBinding::new("q", ToggleQuote, Some(CHONK_CTX)),
             KeyBinding::new("t", AddText, Some(CHONK_CTX)),
+            // Speech bubble: arms click-to-place, like T for captions.
+            KeyBinding::new("b", AddBubble, Some(CHONK_CTX)),
             KeyBinding::new("delete", DeleteLayer, Some(CHONK_CTX)),
             KeyBinding::new("backspace", DeleteLayer, Some(CHONK_CTX)),
             KeyBinding::new("up", NudgeUp, Some(CHONK_CTX)),

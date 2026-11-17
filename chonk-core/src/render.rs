@@ -10,6 +10,9 @@ pub struct Renderer {
     /// Composited backgrounds keyed on (size, background): the gradient fill
     /// is ~250ms in debug builds and only changes when the user edits it.
     bg_cache: std::collections::HashMap<String, sk::Pixmap>,
+    /// Rendered bubbles keyed on every bubble parameter (same idea as the
+    /// text cache; bubbles only re-rasterize when text/box/tail changes).
+    bubble_cache: std::collections::HashMap<String, std::sync::Arc<sk::Pixmap>>,
 }
 
 impl Default for Renderer {
@@ -20,7 +23,7 @@ impl Default for Renderer {
 
 impl Renderer {
     pub fn new() -> Self {
-        Self { text: TextEngine::new(), bg_cache: std::collections::HashMap::new() }
+        Self { text: TextEngine::new(), bg_cache: std::collections::HashMap::new(), bubble_cache: std::collections::HashMap::new() }
     }
 
     pub fn composite(&mut self, doc: &Document) -> sk::Pixmap {
@@ -223,6 +226,33 @@ impl Renderer {
                     if let Some(rt) = self.text.render(text, style) {
                         blit(canvas, &rt.pixmap, &layer.transform, layer.opacity, layer.blend, scale);
                     }
+                }
+                LayerKind::Bubble { text, style, kind, w, h, tail } => {
+                    let key = format!(
+                        "{text}\u{1f}{kind:?}{w}x{h}@{tail:?}{style:?}"
+                    );
+                    let pm = self.bubble_cache.get(&key).cloned().unwrap_or_else(|| {
+                        std::sync::Arc::new(
+                            crate::bubble::render_bubble(
+                                &mut self.text, text, style, *kind, *w, *h, *tail,
+                            )
+                            .unwrap_or_else(|| {
+                                sk::Pixmap::new(1, 1).expect("1x1 pixmap")
+                            }),
+                        )
+                    });
+                    if self.bubble_cache.len() > 64 {
+                        self.bubble_cache.clear();
+                    }
+                    // The pixmap origin is offset from the box origin when
+                    // the tail sticks out; bake that into the blit position.
+                    let off = crate::bubble::bubble_offset(*kind, *w, *h, *tail);
+                    let t = crate::Transform {
+                        x: layer.transform.x + off.0,
+                        y: layer.transform.y + off.1,
+                        ..layer.transform.clone()
+                    };
+                    blit(canvas, &pm, &t, layer.opacity, layer.blend, scale);
                 }
             }
         }

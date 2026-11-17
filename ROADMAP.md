@@ -72,12 +72,11 @@ live at reduced resolution, baked at full res on export.
 - Everything else regresses without undo; everything else wants .chonk.
 
 ## Cluster 3 — Layer model completion
-- [U] Properties panel (user-requested): show the selected object's properties
-  and edit them inline — font size/family, fill/stroke/shadow, opacity, blend,
-  rotation, flip, slot, plus whatever future layer kinds expose. The
-  discoverable surface for everything that's keyboard-only today; drive it
-  from a per-kind property descriptor so new kinds get rows for free, and
-  route every edit through the existing snapshot_tagged + region-invalidate
+- [U] Properties panel (user-requested): DONE for the core surface — font,
+  size, fill/stroke(+width), align, shadow, bubble kind, scale, rotation,
+  blend, all kind-gated rows with tagged snapshots. Still open: flip,
+  inline numeric entry, opacity row (lives in the layer row for now),
+  and the shared row/field widget the template fill sidebar will reuse.
   path so undo and perf stay uniform.
 - [U] Manual text boxes (user's end goal): corner-drag handles on the caption
   selection outline set a rect; the text auto-fits inside it (fit_box = box).
@@ -185,9 +184,10 @@ aware line breaking. Do this BEFORE Cluster 6-warp and 7-glyph-explosion.
 ## Cluster 11 — Annotation layer family
 - [U] "Label this": click a region → arrow layer + text, auto-placed away
   from busy zones (Cluster 4), tail snaps to click point.
-- [A] Bubble shapes as first-class layers: speech/thought/shout with
-  draggable tail; vector-rendered so they scale crisp; auto-tail-to-face
-  (Cluster 4). Bubbles > baked-in bubble images for the "correct" look.
+- [A] Bubble shapes as first-class layers: DONE for the core — speech/
+  thought/shout vector layers (B to place, corner-resize, editable text,
+  kind cycling in the properties panel, saved in .chonk). Still open:
+  draggable tail handle and auto-tail-to-face (Cluster 4).
 - [A] Arrow styles: hand-drawn wobble variant (meme-authentic).
 
 ## Agent-only additions (make Chonk pop)

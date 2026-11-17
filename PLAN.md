@@ -48,14 +48,14 @@ Planned / Tested-out come below. Perf numbers live in PERFORMANCE.md.
       suggest_colors, auto_stroke_width, DP balanced_wrap, integral-image
       saliency best_placement. App: L legibility fix, P auto-place,
       I impact mode (ALL CAPS + wrap + auto-size + top band).
-- [ ] Properties panel (user-requested, future): a right-side panel that lists
+- [x] Properties panel (user-requested): a right-side panel that lists
       the selected object's set properties and edits them inline — font size,
-      font family, fill/stroke/shadow, opacity, blend, rotation, flip, slot,
-      and anything future layer kinds add. Supersedes the scattered keyboard
-      shortcuts as the discoverable surface (keep the shortcuts too). Design
-      note: drive it from a per-kind property descriptor so new layer kinds
-      get panel rows for free; every edit routes through the same
-      snapshot_tagged + invalidate_caption_edit/region path the keyboard uses.
+      font family, fill/stroke/shadow, opacity, blend, rotation, and bubble
+      kind. Ships under the layer list; keyboard shortcuts stay. Rows are
+      kind-gated (text/bubble get style rows, everything gets transform +
+      blend); every edit routes through snapshot_tagged so click-spam is
+      one undo step. Not yet in it: flip, slot toggle, opacity (already in
+      the layer row), per-property numeric entry.
 - [ ] Template fill mode (user-requested, queued): sidebar that swaps the layer
       list for a slot list when a template is open — text slots as inline edit
       fields, image slots as drop/paste/pick targets, one-click export. Web

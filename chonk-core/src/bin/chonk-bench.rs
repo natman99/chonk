@@ -168,6 +168,7 @@ fn main() {
                 nl.transform = l.transform;
                 nl.opacity = l.opacity;
             }
+            LayerKind::Bubble { .. } => {}
         }
     }
     timed("cached composite 1920x1080 (blit only)", 60, || {

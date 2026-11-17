@@ -118,6 +118,7 @@ enum SavedKind {
     Animated { pngs: Vec<String>, delays_ms: Vec<u32> },
     Svg { source: String },
     Text { text: String, style: SavedStyle },
+    Bubble { bk: u8, text: String, style: SavedStyle, w: f32, h: f32, tail: (f32, f32) },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -198,6 +199,18 @@ fn save_layer(l: &Layer) -> Result<SavedLayer, String> {
             SavedKind::Svg { source: tree.to_string(&opts) }
         }
         LayerKind::Text { text, style } => SavedKind::Text { text: text.clone(), style: save_style(style) },
+        LayerKind::Bubble { text, style, kind, w, h, tail } => SavedKind::Bubble {
+            bk: match kind {
+                crate::bubble::BubbleKind::Speech => 0,
+                crate::bubble::BubbleKind::Thought => 1,
+                crate::bubble::BubbleKind::Shout => 2,
+            },
+            text: text.clone(),
+            style: save_style(style),
+            w: *w,
+            h: *h,
+            tail: *tail,
+        },
     };
     Ok(SavedLayer {
         kind,
@@ -229,6 +242,18 @@ fn load_layer(l: SavedLayer) -> Result<Layer, String> {
             LayerKind::Svg { tree }
         }
         SavedKind::Text { text, style } => LayerKind::Text { text, style: load_style(style) },
+        SavedKind::Bubble { bk, text, style, w, h, tail } => LayerKind::Bubble {
+            text,
+            style: load_style(style),
+            kind: match bk {
+                1 => crate::bubble::BubbleKind::Thought,
+                2 => crate::bubble::BubbleKind::Shout,
+                _ => crate::bubble::BubbleKind::Speech,
+            },
+            w,
+            h,
+            tail,
+        },
     };
     Ok(Layer {
         kind,
