@@ -2444,21 +2444,157 @@ impl MemeView {
     /// Right-hand layer list: topmost layer first. Click row = select;
     /// eye = visibility; ▲/▼ = reorder; ✕ = delete.
     fn layer_panel(&self, th: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        // TEMPLATE SLOTS: when the open doc carries slots, a web-meme-
+        // maker style fill list sits at the TOP of the sidebar. Text
+        // slots jump to canvas editing; image slots are click-to-pick
+        // and drop targets. EXPORT closes the loop in one click.
+        let slots: Vec<(usize, String, chonk_core::SlotKind, String)> = self
+            .doc
+            .layers
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| {
+                l.slot.as_ref().map(|sl| {
+                    (
+                        i,
+                        sl.name.clone(),
+                        sl.kind,
+                        match &l.kind {
+                            LayerKind::Text { text, .. } | LayerKind::Bubble { text, .. } => {
+                                text.clone()
+                            }
+                            _ => String::new(),
+                        },
+                    )
+                })
+            })
+            .collect();
         let mut panel = div()
             .id("layer-panel")
             .flex_none()
             .w(px(PANEL_W))
             .h_full()
             .overflow_y_scroll()
-            .bg(rgb(th.panel))
-            .child(
+            .bg(rgb(th.panel));
+        if !slots.is_empty() {
+            panel = panel.child(
                 div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .px_2()
+                    .pt_1()
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(rgb(th.dim))
+                            .child(format!("TEMPLATE SLOTS ({})", slots.len())),
+                    )
+                    .child(
+                        div()
+                            .id("slot-export")
+                            .cursor_pointer()
+                            .text_size(px(12.0))
+                            .text_color(rgb(th.accent))
+                            .child("EXPORT")
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.export("png", window);
+                                cx.notify();
+                            })),
+                    ),
+            );
+            for (idx, name, kind, preview) in slots {
+                let is_text = kind == chonk_core::SlotKind::Text;
+                let mut row = div()
+                    .id(SharedString::from(format!("slotrow{idx}")))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
                     .px_2()
                     .py_1()
-                    .text_size(px(12.0))
-                    .text_color(rgb(th.dim))
-                    .child("LAYERS (top first)"),
-            );
+                    .cursor_pointer()
+                    .bg(if self.selected == Some(idx) {
+                        rgb(th.sel)
+                    } else {
+                        rgb(th.panel)
+                    })
+                    .child(
+                        div()
+                            .text_size(px(10.0))
+                            .text_color(rgb(th.accent))
+                            .child(if is_text { "[T]" } else { "[I]" }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(rgb(th.text))
+                            .child(name),
+                    );
+                if is_text {
+                    let shown = if preview.trim().is_empty() {
+                        "(empty — click to type)".to_string()
+                    } else {
+                        preview.trim().to_string()
+                    };
+                    row = row
+                        .min_w(px(0.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .text_size(px(10.0))
+                                .text_color(rgb(th.dim))
+                                .child(shown),
+                        )
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.selected = Some(idx);
+                            this.edit_caption(window);
+                            cx.notify();
+                        }));
+                } else {
+                    row = row
+                        .min_w(px(0.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .text_size(px(10.0))
+                                .text_color(rgb(th.dim))
+                                .child("click or drop an image"),
+                        )
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                            this.pick_slot_image(idx, cx);
+                            cx.notify();
+                        }))
+                        .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
+                            if let Some(p) = paths
+                                .paths()
+                                .iter()
+                                .find(|p| p.is_file())
+                                .map(|p| p.to_string_lossy().to_string())
+                            {
+                                this.fill_slot_image(idx, &p);
+                            }
+                            cx.notify();
+                        }));
+                }
+                panel = panel.child(row);
+            }
+        }
+        panel = panel.child(
+            div()
+                .px_2()
+                .py_1()
+                .text_size(px(12.0))
+                .text_color(rgb(th.dim))
+                .child("LAYERS (top first)"),
+        );
         for i in (0..self.doc.layers.len()).rev() {
             let l = &self.doc.layers[i];
             let selected = self.selected == Some(i);
@@ -3479,6 +3615,55 @@ impl MemeView {
         }
         self.picker = None;
         self.invalidate();
+    }
+
+    /// Image slot: portal file picker on a background thread, then swap
+    /// the pixmap in place (layout/transform/slot preserved).
+    fn pick_slot_image(&mut self, idx: usize, cx: &mut Context<Self>) {
+        let me = cx.entity().downgrade();
+        cx.spawn(async move |_this, cx: &mut AsyncApp| {
+            let picked = cx
+                .background_executor()
+                .spawn(async move {
+                    rfd::FileDialog::new()
+                        .set_title("Chonk — image for slot")
+                        .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
+                        .pick_file()
+                })
+                .await;
+            let Some(p) = picked else { return };
+            let _ = me.update(cx, |v, cx| {
+                v.fill_slot_image(idx, &p.to_string_lossy());
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Fill image slot of layer `idx` from `path`, scaling to the slot's
+    /// display size (template::fill_image keeps layout intact).
+    fn fill_slot_image(&mut self, idx: usize, path: &str) {
+        let name = match self.doc.layers.get(idx).and_then(|l| l.slot.as_ref()) {
+            Some(sl) => sl.name.clone(),
+            None => return,
+        };
+        let pm = match std::fs::read(path)
+            .map_err(|e| e.to_string())
+            .and_then(|b| chonk_core::codecs::load_image(&b).map_err(|e| e.to_string()))
+        {
+            Ok(pm) => pm,
+            Err(e) => {
+                self.status = Some(format!("slot fill failed: {e}"));
+                return;
+            }
+        };
+        self.snapshot();
+        if chonk_core::template::fill_image(&mut self.doc, &name, &pm) {
+            self.status = Some(format!("filled slot '{name}' from {path}"));
+            self.recomposite();
+        } else {
+            self.status = Some(format!("slot fill failed: '{name}' is not an image slot"));
+        }
     }
 
     /// Index of the layer's current value in the kind's option list, for

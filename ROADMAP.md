@@ -56,17 +56,14 @@ live at reduced resolution, baked at full res on export.
     re-sampled per image (quote cards = the quote template, batched).
   - v1 scope (this sprint): .chonk save/load + undo/redo. Slot metadata +
     picker + registry later; auto-fit already exists to hang off them.
-  - [U] TEMPLATE FILL MODE (user-requested, queued): a sidebar mode for
-    quickly filling an opened template, web-meme-maker style. The panel
-    swaps from the layer list to a slot list: each text slot is an inline
-    editable field (type directly, Enter commits, undoable), each image
-    slot is a drop target (drag a file in, or Ctrl+V, or click-to-pick)
-    that swaps the slot layer's pixmap in place keeping its transform,
-    slot tag, and fit. A "next template"/"reset slots" affordance and a
-    direct export button finish the loop. Reuses: slot metadata (done),
-    chonk-fill swap logic (done), in-app text editing (done), DnD (done).
-    Should land with or right after the properties panel (shared row/field
-    plumbing).
+  - [U] TEMPLATE FILL MODE (user-requested): DONE — sidebar TEMPLATE SLOTS
+    list at the top when the doc has slots: text slots click into canvas
+    editing, image slots click-to-pick (rfd) + drop targets, in-place
+    pixmap swap via template::fill_image keeping transform/slot/fit, one
+    EXPORT button (PNG → ~/Pictures/Chonk), every fill one undo step.
+    Still open from the design: "reset slots" / "next template"
+    affordances, inline sidebar text fields (canvas editing used instead),
+    and the picker/section max-height scroll note above.
 - [A] Autosave journal + crash recovery (same machinery as undo).
 - [A] Clipboard paste (Ctrl+V) for images — Wayland primary selection.
 - Everything else regresses without undo; everything else wants .chonk.

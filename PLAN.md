@@ -56,11 +56,10 @@ Planned / Tested-out come below. Perf numbers live in PERFORMANCE.md.
       blend); every edit routes through snapshot_tagged so click-spam is
       one undo step. Not yet in it: flip, slot toggle, opacity (already in
       the layer row), per-property numeric entry.
-- [ ] Template fill mode (user-requested, queued): sidebar that swaps the layer
-      list for a slot list when a template is open — text slots as inline edit
-      fields, image slots as drop/paste/pick targets, one-click export. Web
-      meme-maker UX. Details in ROADMAP cluster 2; shares plumbing with the
-      properties panel.
+- [x] Template fill mode (user-requested): sidebar TEMPLATE SLOTS list when
+      the open doc has slots — text slots click into canvas editing, image
+      slots are click-to-pick + drop targets (fill_image keeps layout),
+      one-click EXPORT. Web meme-maker UX, as queued.
 - [ ] Manual text boxes (user's end goal for caption sizing): drag the caption's
       corner handles to set a rect, and the text auto-fits inside it (fit_box
       driven by the box, not a fixed demo constant). Design sketch: selection

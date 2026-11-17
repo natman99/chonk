@@ -121,6 +121,19 @@ A `.chonk` file with slots is a template. Mark text/image slots with `S`,
 save with `Ctrl+S`, share it like any file (a git repo of templates works
 great — text-only templates are plain JSON and diff cleanly).
 
+**Fill mode in the app**: open a template and the sidebar grows a
+**TEMPLATE SLOTS** list at the top — no CLI needed.
+
+- `[T]` text slot: click it and the caption jumps into editing on the
+  canvas; type, paste, `Esc` when done.
+- `[I]` image slot: click to pick a file, or drag an image straight onto
+  the row. The new image scales into the slot's box — position, size and
+  style stay exactly as the template author set them.
+- **EXPORT** fills the loop: one click writes the PNG to
+  `~/Pictures/Chonk`.
+
+Every fill is one undo step, and the slot list updates live.
+
 Fill from the CLI:
 
 ```
