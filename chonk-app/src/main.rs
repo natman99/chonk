@@ -196,7 +196,9 @@ struct MemeView {
     dirty_region: Option<(f32, f32, f32, f32)>,
     /// Size of the square canvas viewport in window pixels + its origin
     /// (set each render), used to map mouse coords into document space.
-    view_side: f32,
+    view_size: (f32, f32),
+    /// Uniform doc-px -> window-px display scale (fit * zoom).
+    view_disp: f32,
     view_origin: (f32, f32),
     /// Canvas zoom (1.0 = fit) and pan offset in window px.
     zoom: f32,
@@ -430,7 +432,8 @@ impl MemeView {
             drag: None,
             dirty: false,
             dirty_region: None,
-            view_side: 0.0,
+            view_size: (0.0, 0.0),
+            view_disp: 1.0,
             view_origin: (0.0, 0.0),
             zoom: 1.0,
             pan: (0.0, 0.0),
@@ -845,8 +848,9 @@ impl MemeView {
 
     /// Window pixel -> document pixel (canvas is a centered square).
     fn to_doc(&self, wx: f32, wy: f32) -> (f32, f32) {
-        let s = self.doc.width as f32 / self.view_side.max(1.0);
-        ((wx - self.view_origin.0) * s, (wy - self.view_origin.1) * s)
+        let s = self.doc.width as f32 / self.view_size.0.max(1.0);
+        let sy = self.doc.height as f32 / self.view_size.1.max(1.0);
+        ((wx - self.view_origin.0) * s, (wy - self.view_origin.1) * sy)
     }
 
     fn frame_delay_ms(&self) -> u64 {
@@ -1382,8 +1386,9 @@ impl Render for MemeView {
             // full-res only). Mirror render()'s side math below.
             let ew = _window.bounds().size.width / px(1.0) - 24.0 - GAP - PANEL_W;
             let eh = _window.bounds().size.height / px(1.0) - 24.0 - 30.0; // -status bar+gap
-            let side = (ew.min(eh).max(1.0) * self.zoom).max(40.0);
-            let scale = (side / self.doc.width as f32).min(1.0).max(0.05);
+            let (dw, dh) = (self.doc.width as f32, self.doc.height as f32);
+            let fit = (ew / dw).min(eh / dh).max(0.01);
+            let scale = (fit * self.zoom).min(1.0).max(0.05);
             let region = if scale < 0.999 {
                 self.dirty_region = None;
                 None
@@ -1418,14 +1423,17 @@ impl Render for MemeView {
         // so mouse->doc mapping and hit-testing line up with what is drawn.
         let ew = b.size.width / px(1.0) - 24.0 - GAP - PANEL_W;
         let eh = b.size.height / px(1.0) - 24.0 - 30.0; // -status bar+gap
-        let base = ew.min(eh).max(1.0);
-        let side = (base * self.zoom).max(40.0);
-        self.view_side = side;
+        let (dw, dh) = (self.doc.width as f32, self.doc.height as f32);
+        let fit = (ew / dw).min(eh / dh).max(0.01);
+        let disp = fit * self.zoom;
+        let (vw, vh) = (dw * disp, dh * disp);
+        self.view_size = (vw, vh);
+        self.view_disp = disp;
         self.view_origin = (
-            12.0 + (ew - side) / 2.0 + self.pan.0,
-            12.0 + (eh - side) / 2.0 + self.pan.1,
+            12.0 + (ew - vw) / 2.0 + self.pan.0,
+            12.0 + (eh - vh) / 2.0 + self.pan.1,
         );
-        let side_px = px(side);
+        let (vw_px, vh_px) = (px(vw), px(vh));
         let origin_px = point(px(self.view_origin.0), px(self.view_origin.1));
 
         // Selection outline in document coords (converted to window px in the
@@ -1764,9 +1772,9 @@ impl Render for MemeView {
                         // side change: dpan = (pos-origin)(1-k) + ds/2.
                         let cx_ = ev.position.x / px(1.0);
                         let cy_ = ev.position.y / px(1.0);
-                        let ds = this.view_side * (k - 1.0);
-                        this.pan.0 += (cx_ - this.view_origin.0) * (1.0 - k) + ds / 2.0;
-                        this.pan.1 += (cy_ - this.view_origin.1) * (1.0 - k) + ds / 2.0;
+                        let (vw, vh) = this.view_size;
+                        this.pan.0 += (cx_ - this.view_origin.0) * (1.0 - k) + vw * (k - 1.0) / 2.0;
+                        this.pan.1 += (cy_ - this.view_origin.1) * (1.0 - k) + vh * (k - 1.0) / 2.0;
                         this.zoom = new_zoom;
                         // Resolution may have changed with zoom: refresh the
                         // composite at the new preview scale.
@@ -1794,7 +1802,7 @@ impl Render for MemeView {
                             let mut oldx = 0.0;
                             let mut oldy = 0.0;
                             if let Some(l) = this.doc.layers.get_mut(layer) {
-                                let s = this.doc.width as f32 / this.view_side.max(1.0);
+                                let s = 1.0 / this.view_disp.max(0.001);
                                 oldx = l.transform.x;
                                 oldy = l.transform.y;
                                 l.transform.x += (ev.position.x / px(1.0) - lx) * s;
@@ -1865,6 +1873,7 @@ impl Render for MemeView {
                             let caret = th.caret;
                             let busy = self.busy;
                             let caret_geom = caret_geom;
+                            let disp = self.view_disp;
                             move |bounds, _bounds, window, cx| {
                                 // Route typed characters (IME included) to the
                                 // view's EntityInputHandler while focused.
@@ -1873,10 +1882,11 @@ impl Render for MemeView {
                                     ElementInputHandler::new(bounds, view.clone()),
                                     cx,
                                 );
-                                let side = side_px;
+                                let w = vw_px;
+                                let h = vh_px;
                                 let origin = origin_px;
                             if let Some(img) = &image {
-                                let target = Bounds { origin, size: size(side, side) };
+                                let target = Bounds { origin, size: size(w, h) };
                                 window
                                     .paint_image(target, target, Corners::default(), img.clone(), 0, false)
                                     .ok();
@@ -1884,22 +1894,22 @@ impl Render for MemeView {
                             // Frame around the canvas.
                             let bt = px(1.0);
                             let bc = rgb(border);
-                            window.paint_quad(fill(Bounds { origin: point(origin.x - bt, origin.y - bt), size: size(side + bt + bt, bt) }, bc));
-                            window.paint_quad(fill(Bounds { origin: point(origin.x - bt, origin.y + side), size: size(side + bt + bt, bt) }, bc));
-                            window.paint_quad(fill(Bounds { origin: point(origin.x - bt, origin.y), size: size(bt, side) }, bc));
-                            window.paint_quad(fill(Bounds { origin: point(origin.x + side, origin.y), size: size(bt, side) }, bc));
+                            window.paint_quad(fill(Bounds { origin: point(origin.x - bt, origin.y - bt), size: size(w + bt + bt, bt) }, bc));
+                            window.paint_quad(fill(Bounds { origin: point(origin.x - bt, origin.y + h), size: size(w + bt + bt, bt) }, bc));
+                            window.paint_quad(fill(Bounds { origin: point(origin.x - bt, origin.y), size: size(bt, h) }, bc));
+                            window.paint_quad(fill(Bounds { origin: point(origin.x + w, origin.y), size: size(bt, h) }, bc));
                             // Busy badge: accent square in the canvas' top-right
                             // while the worker encodes an export.
                             if busy {
                                 let s = px(10.0);
                                 window.paint_quad(fill(
-                                    Bounds { origin: point(origin.x + side - s - px(6.0), origin.y + px(6.0)), size: size(s, s) },
+                                    Bounds { origin: point(origin.x + w - s - px(6.0), origin.y + px(6.0)), size: size(s, s) },
                                     rgb(accent),
                                 ));
                             }
                             // Selection outline: four 2px quads in canvas space.
                             if let Some((rx, ry, rw, rh)) = sel_rect {
-                                let k = side / px(1080.0); // doc px -> window px (f32 ratio)
+                                let k = disp; // doc px -> window px (uniform)
                                 let x0 = origin.x + px(rx * k);
                                 let y0 = origin.y + px(ry * k);
                                 let w = px(rw * k);
