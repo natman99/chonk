@@ -79,6 +79,11 @@ live at reduced resolution, baked at full res on export.
   from a per-kind property descriptor so new kinds get rows for free, and
   route every edit through the existing snapshot_tagged + region-invalidate
   path so undo and perf stay uniform.
+- [U] Manual text boxes (user's end goal): corner-drag handles on the caption
+  selection outline set a rect; the text auto-fits inside it (fit_box = box).
+  Anchor-corner-stable resize, live re-fit on typing/size changes, release
+  back to fixed pt via panel toggle. Natural pairing with the properties
+  panel's "fit to box" row and the same selection-outline plumbing.
 - [U] Per-layer blend mode (tiny-skia has full Porter-Duff + separable
   blend modes natively — cheap win, big aesthetic range: Multiply for
   watermarks, Screen for glows, Difference for fry).

@@ -61,6 +61,15 @@ Planned / Tested-out come below. Perf numbers live in PERFORMANCE.md.
       fields, image slots as drop/paste/pick targets, one-click export. Web
       meme-maker UX. Details in ROADMAP cluster 2; shares plumbing with the
       properties panel.
+- [ ] Manual text boxes (user's end goal for caption sizing): drag the caption's
+      corner handles to set a rect, and the text auto-fits inside it (fit_box
+      driven by the box, not a fixed demo constant). Design sketch: selection
+      outline grows 4 corner handles (drag = resize box, snap to doc edges
+      optional); dragging a handle sets style.fit_box = box size and keeps
+      x/y stable on the anchor corner; +/- and typing re-fit live inside the
+      box; double-click a handle (or the properties panel toggle) releases the
+      fit back to a fixed pt size. This subsumes today's implicit fit_box and
+      the fit-release behavior; the properties panel gets a "fit to box" row.
 - [x] In-app text editing (v1): Enter edits the selected caption live on the
       canvas (EntityInputHandler + chonk-edit key context; append/backspace,
       IME commits).
