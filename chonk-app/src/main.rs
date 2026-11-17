@@ -174,6 +174,18 @@ fn pl(th: &Theme, s: &'static str) -> Div {
 fn pv(th: &Theme, s: impl IntoElement) -> Div {
     div().text_size(px(11.0)).text_color(rgb(th.text)).child(s)
 }
+/// Value cell with a FIXED width: the arrows flanking it must not slide
+/// when the text changes (e.g. cycling fonts), or the cursor keeps
+/// missing the button it was aiming for.
+fn pvw(th: &Theme, w: f32, s: impl IntoElement) -> Div {
+    div()
+        .flex_none()
+        .w(px(w))
+        .text_size(px(11.0))
+        .text_color(rgb(th.text))
+        .text_center()
+        .child(s)
+}
 
 /// Short human name for a layer row.
 fn layer_name(l: &chonk_core::document::Layer) -> String {
@@ -2588,7 +2600,7 @@ impl MemeView {
                                         cx.notify();
                                     })),
                             )
-                            .child(pv(&th, st.font_family.clone()))
+                            .child(pvw(&th, 110.0, st.font_family.clone()))
                             .child(
                                 div()
                                     .id("prop-font-i")
@@ -2628,7 +2640,7 @@ impl MemeView {
                                         cx.notify();
                                     })),
                             )
-                            .child(pv(&th, size_v))
+                            .child(pvw(&th, 46.0, size_v))
                             .child(
                                 div()
                                     .id("prop-size-i")
@@ -2722,17 +2734,24 @@ impl MemeView {
                                         cx.notify();
                                     })),
                             )
-                            .child(match shex {
-                                Some(h) => div()
-                                    .w(px(12.0))
-                                    .h(px(12.0))
-                                    .bg(rgb(h))
-                                    .child(div().w(px(12.)).h(px(12.)).bg(rgb(h))),
-                                None => div()
-                                    .text_size(px(11.0))
-                                    .text_color(rgb(th.dim))
-                                    .child("none"),
-                            })
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .w(px(34.0))
+                                    .flex()
+                                    .justify_center()
+                                    .child(match shex {
+                                        Some(h) => div()
+                                            .w(px(12.0))
+                                            .h(px(12.0))
+                                            .bg(rgb(h))
+                                            .child(div().w(px(12.)).h(px(12.)).bg(rgb(h))),
+                                        None => div()
+                                            .text_size(px(11.0))
+                                            .text_color(rgb(th.dim))
+                                            .child("none"),
+                                    }),
+                            )
                             .child(
                                 div()
                                     .id("prop-stroke-i")
@@ -2757,7 +2776,7 @@ impl MemeView {
                                         cx.notify();
                                     })),
                             )
-                            .child(pv(&th, format!("{sw:.0}")))
+                            .child(pvw(&th, 26.0, format!("{sw:.0}")))
                             .child(
                                 div()
                                     .id("prop-sw-i")
@@ -2793,8 +2812,9 @@ impl MemeView {
                                         cx.notify();
                                     })),
                             )
-                            .child(pv(
+                            .child(pvw(
                                 &th,
+                                48.0,
                                 match st.align {
                                     chonk_core::TextAlign::Left => "left",
                                     chonk_core::TextAlign::Center => "center",
@@ -2838,7 +2858,7 @@ impl MemeView {
                                         cx.notify();
                                     })),
                             )
-                            .child(pv(&th, ks))
+                            .child(pvw(&th, 58.0, ks))
                             .child(
                                 div()
                                     .id("prop-bkind-i")
@@ -2876,7 +2896,7 @@ impl MemeView {
                                         cx.notify();
                                     })),
                             )
-                            .child(pv(&th, format!("{:.0}%", l.transform.scale * 100.0)))
+                            .child(pvw(&th, 44.0, format!("{:.0}%", l.transform.scale * 100.0)))
                             .child(
                                 div()
                                     .id("prop-scale-i")
@@ -2901,7 +2921,7 @@ impl MemeView {
                                         cx.notify();
                                     })),
                             )
-                            .child(pv(&th, format!("{:.0}deg", l.transform.rotation_deg)))
+                            .child(pvw(&th, 44.0, format!("{:.0}deg", l.transform.rotation_deg)))
                             .child(
                                 div()
                                     .id("prop-rot-i")
@@ -2936,7 +2956,7 @@ impl MemeView {
                                         cx.notify();
                                     })),
                             )
-                            .child(pv(&th, l.blend.short_name().to_string()))
+                            .child(pvw(&th, 66.0, l.blend.short_name().to_string()))
                             .child(
                                 div()
                                     .id("prop-blend-i")
