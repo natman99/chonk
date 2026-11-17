@@ -239,7 +239,13 @@ fn load_path(doc: &mut Document, path: &str) -> Result<Option<usize>, String> {
         *doc = chonk_core::save::load_chonk(std::path::Path::new(path))?;
         return Ok(None);
     }
-    let was_empty = doc.layers.is_empty();
+    // Adopt the canvas size when this is the document's first raster/vector
+    // layer -- captions already placed shouldn't block the photo's size
+    // from winning (they get clamped into the new bounds).
+    let image_free = doc
+        .layers
+        .iter()
+        .all(|l| matches!(l.kind, LayerKind::Text { .. }));
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
     match ext.as_str() {
         "gif" => {
@@ -255,9 +261,8 @@ fn load_path(doc: &mut Document, path: &str) -> Result<Option<usize>, String> {
             doc.add_image(pm);
         }
     }
-    // First media into an empty document adopts the canvas size — the
-    // default 1080x1080 shouldn't fight the user's photo dimensions.
-    if was_empty {
+    // First media into the document adopts the canvas size.
+    if image_free {
         if let Some((w, h)) = doc.layers.first().and_then(|l| match &l.kind {
             LayerKind::Image { pixmap } => Some((pixmap.width(), pixmap.height())),
             LayerKind::AnimatedImage { image } => {
@@ -655,8 +660,15 @@ impl MemeView {
                                 snapshotted = true;
                             }
                             self.doc.add_image(pm);
-                            if self.doc.layers.len() == 1 {
-                                // First media into an empty doc adopts canvas size.
+                            if self
+                                .doc
+                                .layers
+                                .iter()
+                                .filter(|l| !matches!(l.kind, LayerKind::Text { .. }))
+                                .count()
+                                == 1
+                            {
+                                // First media into the doc adopts canvas size.
                                 let l = &self.doc.layers[0];
                                 if let LayerKind::Image { pixmap } = &l.kind {
                                     let (w, h) = (pixmap.width(), pixmap.height());
@@ -2219,13 +2231,18 @@ impl MemeView {
         if !matches!(self.doc.layers[i].kind, LayerKind::Text { .. }) {
             return;
         }
-        self.snapshot_tagged("legibility");
         let old_rect = self.layer_doc_rect(i);
-        let Some((fill, stroke, sw)) =
+        let Some((fill, stroke, sw, improved)) =
             chonk_core::smart::legibility_suggestion(&mut self.renderer, &self.doc, i)
         else {
             return;
         };
+        if !improved {
+            self.status = Some("legibility: already good against this background".into());
+            return;
+        }
+        // Snapshot only once we know a change will actually happen.
+        self.snapshot_tagged("legibility");
         if let Some(LayerKind::Text { style, .. }) =
             self.doc.layers.get_mut(i).map(|l| &mut l.kind)
         {

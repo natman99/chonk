@@ -227,8 +227,8 @@ impl TextEngine {
         let blur_pad = if has_shadow { shadow.blur * 2.0 } else { 0.0 };
         let pad = stroke_w + 2.0;
 
-        let left = (b.x() - pad + shadow.dx.min(0.0) - blur_pad).min(0.0);
-        let top = (b.y() - pad + shadow.dy.min(0.0) - blur_pad).min(0.0);
+        let mut left = (b.x() - pad + shadow.dx.min(0.0) - blur_pad).min(0.0);
+        let mut top = (b.y() - pad + shadow.dy.min(0.0) - blur_pad).min(0.0);
         let right = b.x() + b.width() + pad + shadow.dx.max(0.0) + blur_pad;
         let bottom = b.y() + b.height() + pad + shadow.dy.max(0.0) + blur_pad;
 
@@ -279,6 +279,38 @@ impl TextEngine {
         let mut paint = sk::Paint::default();
         paint.set_color(style.fill);
         pm.fill_path(&path, &paint, sk::FillRule::Winding, tx, None);
+
+        // Trim to ink. cosmic-text block bounds carry line leading and
+        // alignment padding, so the raw pixmap can be far larger than the
+        // visible glyphs (short lines, centered text, fit_box) -- which
+        // desyncs collision boxes from what the user sees.
+        let pw = pm.width();
+        let ph = pm.height();
+        let (mut ix0, mut iy0, mut ix1, mut iy1) = (pw, ph, 0u32, 0u32);
+        for y in 0..ph {
+            for x in 0..pw {
+                if pm.pixel(x, y).map(|c| c.alpha() > 0).unwrap_or(false) {
+                    ix0 = ix0.min(x);
+                    iy0 = iy0.min(y);
+                    ix1 = ix1.max(x + 1);
+                    iy1 = iy1.max(y + 1);
+                }
+            }
+        }
+        if ix1 == 0 || iy1 == 0 {
+            return None; // whitespace-only: no visible layer
+        }
+        let (tw, th) = (ix1 - ix0, iy1 - iy0);
+        if tw < pw || th < ph {
+            pm = pm.clone_rect(sk::IntRect::from_ltrb(
+                ix0 as i32,
+                iy0 as i32,
+                ix1 as i32,
+                iy1 as i32,
+            )?)?;
+            left += ix0 as f32;
+            top += iy0 as f32;
+        }
 
         Some(RenderedText { pixmap: pm, font_size, block_offset: (left, top) })
     }

@@ -292,7 +292,7 @@ pub fn legibility_suggestion(
     renderer: &mut Renderer,
     doc: &Document,
     layer: usize,
-) -> Option<(sk::Color, sk::Color, f32)> {
+) -> Option<(sk::Color, sk::Color, f32, bool)> {
     let l = doc.layers.get(layer)?;
     let (text, style) = match &l.kind {
         LayerKind::Text { text, style } => (text.clone(), style.clone()),
@@ -315,5 +315,23 @@ pub fn legibility_suggestion(
     let canvas = renderer.composite_at(&probe, 0);
     let stats = region_stats(&canvas, x0, y0, rw.max(1), rh.max(1));
     let (fill, stroke) = suggest_colors(stats, style.font_size);
-    Some((fill, stroke, auto_stroke_width(style.font_size)))
+    let sw = auto_stroke_width(style.font_size);
+
+    // Only "fix" if the candidate actually beats the current colors:
+    // sum of fill-vs-background and stroke-vs-background luminance
+    // contrast. Without this, pressing L on an already-classic
+    // white-on-any-background caption could downgrade its outline.
+    let lum = |c: sk::Color| {
+        0.2126 * c.red() as f32 + 0.7152 * c.green() as f32 + 0.0722 * c.blue() as f32
+    };
+    let score = |fill: sk::Color, stroke: Option<(sk::Color, f32)>| -> f32 {
+        let f = (lum(fill) - stats.mean_lum).abs();
+        let st = match stroke {
+            Some((c, _)) => (lum(c) - stats.mean_lum).abs(),
+            None => 0.0,
+        };
+        f + st
+    };
+    let improved = score(fill, Some((stroke, sw))) > score(style.fill, style.stroke) + 0.05;
+    Some((fill, stroke, sw, improved))
 }
