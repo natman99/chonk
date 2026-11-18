@@ -8,7 +8,7 @@ use chonk_core::tiny_skia as sk;
 use gpui::{
     App, AsyncApp, Bounds, ClickEvent, ClipboardEntry, Context, Corners, CursorStyle,
     ElementInputHandler, EntityInputHandler, ExternalPaths, FocusHandle, KeyBinding, MouseButton,
-    MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, RenderImage, ScrollDelta, ScrollEvent, SharedString,
+    FileDropEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, RenderImage, ScrollDelta, ScrollEvent, SharedString,
     UTF16Selection, Window, WindowBounds, WindowOptions, actions, canvas, div, fill, point,
     prelude::*, px, rgb, size, Div, IntoElement,
 };
@@ -331,6 +331,10 @@ struct MemeView {
     resize_drag: Option<(usize, (f32, f32), (f32, f32))>,
     /// Image-slot row currently under a platform file-drag hover.
     file_hover_slot: Option<usize>,
+    /// A platform file drag is active somewhere over this window
+    /// (stage 1: all image slots invite the drop; stage 2: the hovered
+    /// row lights up).
+    file_drag_active: bool,
     /// Cursor bucket from the last mouse move (0 arrow, 1 pointing hand):
     /// notify only on change so hover checks don't repaint every pixel.
     cursor_bucket: u8,
@@ -593,6 +597,7 @@ impl MemeView {
             pan_drag: None,
             resize_drag: None,
             file_hover_slot: None,
+            file_drag_active: false,
             cursor_bucket: 0,
             quote_mode: false,
             playing: false,
@@ -2222,6 +2227,9 @@ impl Render for MemeView {
                         cx.notify();
                     }))
                     .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                        if this.track_file_drag(cx.has_active_drag()) {
+                            cx.notify();
+                        }
                         // Hover cursor bucket: pointing hand within the
                         // handle grab radius (constant window px, so the
                         // affordance matches at any zoom/canvas size).
@@ -2413,6 +2421,9 @@ impl Render for MemeView {
                     // Wayland/X11 file drops (gpui turns them into a drag
                     // session carrying ExternalPaths).
                     .on_drop(cx.listener(|this, paths: &ExternalPaths, _window, cx| {
+                        if this.end_file_drag() {
+                            cx.notify();
+                        }
                         this.snapshot();
                         let mut loaded = 0usize;
                         for p in paths.paths() {
@@ -2650,7 +2661,17 @@ impl MemeView {
             .w(px(PANEL_W))
             .h_full()
             .overflow_y_scroll()
-            .bg(rgb(th.panel));
+            .bg(rgb(th.panel))
+            .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| {
+                if this.track_file_drag(cx.has_active_drag()) {
+                    cx.notify();
+                }
+            }))
+            .on_file_drop_exit(cx.listener(|this, _: &FileDropEvent, _, cx| {
+                if this.end_file_drag() {
+                    cx.notify();
+                }
+            }));
         if !slots.is_empty() {
             panel = panel.child(
                 div()
@@ -2682,6 +2703,7 @@ impl MemeView {
             for (idx, name, kind, preview) in slots {
                 let is_text = kind == chonk_core::SlotKind::Text;
                 let hovering = self.file_hover_slot == Some(idx);
+                let droppable = !is_text && self.file_drag_active;
                 let mut row = div()
                     .id(SharedString::from(format!("slotrow{idx}")))
                     .flex()
@@ -2693,6 +2715,8 @@ impl MemeView {
                     .border_1()
                     .border_color(if hovering {
                         rgb(th.accent)
+                    } else if droppable {
+                        rgb(th.dim)
                     } else {
                         rgb(th.panel)
                     })
@@ -2750,6 +2774,8 @@ impl MemeView {
                                 .text_color(rgb(th.dim))
                                 .child(if hovering {
                                     "release to fill"
+                                } else if droppable {
+                                    "drop here"
                                 } else {
                                     "click or drop an image"
                                 }),
@@ -2762,24 +2788,15 @@ impl MemeView {
                         // so hover tracking works mid-drag: light the row
                         // up when a file is over it.
                         .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
-                            if cx.has_active_drag() {
-                                if this.file_hover_slot != Some(idx) {
-                                    this.file_hover_slot = Some(idx);
-                                    cx.notify();
-                                }
-                            } else if this.file_hover_slot.is_some() {
-                                this.file_hover_slot = None;
-                                cx.notify();
-                            }
-                        }))
-                        .on_mouse_exit(cx.listener(move |this, _: &MouseExitEvent, _, cx| {
-                            if this.file_hover_slot == Some(idx) {
-                                this.file_hover_slot = None;
+                            if cx.has_active_drag() && this.file_hover_slot != Some(idx) {
+                                this.file_hover_slot = Some(idx);
                                 cx.notify();
                             }
                         }))
                         .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
-                            this.file_hover_slot = None;
+                            if this.end_file_drag() {
+                                cx.notify();
+                            }
                             if let Some(p) = paths
                                 .paths()
                                 .iter()
@@ -4227,6 +4244,53 @@ impl MemeView {
     }
 
     /// Mark/unmark the selected layer as a template slot (S).
+    /// Called from mouse-move handlers while a platform file drag may be
+    /// active: stage 1 lights up when the drag enters the window, and
+    /// the hover slot is re-evaluated from hit-testing every move (the
+    /// parent panel clears it before child rows re-assert).
+    fn track_file_drag(&mut self, dragging: bool) -> bool {
+        let mut changed = false;
+        if dragging != self.file_drag_active {
+            self.file_drag_active = dragging;
+            self.status = if dragging {
+                Some("file drag: drop on the canvas, or onto a [I] slot row".into())
+            } else if self
+                .status
+                .as_deref()
+                .is_some_and(|s| s.starts_with("file drag:"))
+            {
+                None
+            } else {
+                self.status.clone()
+            };
+            changed = true;
+        }
+        // Hover is re-derived from hit-testing every move: the panel
+        // container clears it before child rows re-assert (parent
+        // listeners fire before child listeners).
+        if self.file_hover_slot.is_some() {
+            self.file_hover_slot = None;
+            changed = true;
+        }
+        changed
+    }
+
+    fn end_file_drag(&mut self) -> bool {
+        if self.file_drag_active || self.file_hover_slot.is_some() {
+            self.file_drag_active = false;
+            self.file_hover_slot = None;
+            if self
+                .status
+                .as_deref()
+                .is_some_and(|s| s.starts_with("file drag:"))
+            {
+                self.status = None;
+            }
+            return true;
+        }
+        false
+    }
+
     fn toggle_slot(&mut self) {
         let Some(i) = self.selected else { return };
         // SVG slots have no fill path yet — don't touch history at all.

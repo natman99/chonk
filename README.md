@@ -137,8 +137,10 @@ great — text-only templates are plain JSON and diff cleanly).
   and then a landscape fits both into the *same* frame. Want a
   different frame? Drag the corner handles. The frame is drawn as a
   **dashed outline** on the canvas so the target is always visible, and
-  while a file drag hovers a slot row, the row lights up with an accent
-  border ("release to fill").
+  while a file drag is over the window every image-slot row dims to
+  "drop here" (stage 1), and the row under the cursor lights up bright
+  with "release to fill" (stage 2); the status bar names both drop
+  targets. Everything clears the moment the drag leaves or lands.
 - **EXPORT** fills the loop: one click writes the PNG to
   `~/Pictures/Chonk`.
 
