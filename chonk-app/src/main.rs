@@ -2230,6 +2230,9 @@ impl Render for MemeView {
                         if this.track_file_drag(cx.has_active_drag()) {
                             cx.notify();
                         }
+                        if cx.has_active_drag() && this.clear_slot_hover() {
+                            cx.notify();
+                        }
                         // Hover cursor bucket: pointing hand within the
                         // handle grab radius (constant window px, so the
                         // affordance matches at any zoom/canvas size).
@@ -2681,6 +2684,11 @@ impl MemeView {
                     .justify_between()
                     .px_2()
                     .pt_1()
+                    .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| {
+                        if cx.has_active_drag() && this.clear_slot_hover() {
+                            cx.notify();
+                        }
+                    }))
                     .child(
                         div()
                             .text_size(px(12.0))
@@ -2788,9 +2796,14 @@ impl MemeView {
                         // so hover tracking works mid-drag: light the row
                         // up when a file is over it.
                         .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
-                            if cx.has_active_drag() && this.file_hover_slot != Some(idx) {
-                                this.file_hover_slot = Some(idx);
-                                cx.notify();
+                            if cx.has_active_drag() {
+                                if drag_debug() {
+                                    eprintln!("drag: slot row {idx} mouse_move");
+                                }
+                                if this.file_hover_slot != Some(idx) {
+                                    this.file_hover_slot = Some(idx);
+                                    cx.notify();
+                                }
                             }
                         }))
                         .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
@@ -2817,6 +2830,11 @@ impl MemeView {
                 .py_1()
                 .text_size(px(12.0))
                 .text_color(rgb(th.dim))
+                .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| {
+                    if cx.has_active_drag() && this.clear_slot_hover() {
+                        cx.notify();
+                    }
+                }))
                 .child("LAYERS (top first)"),
         );
         for i in (0..self.doc.layers.len()).rev() {
@@ -2834,6 +2852,11 @@ impl MemeView {
                 .text_color(if l.visible { rgb(th.text) } else { rgb(th.dim) })
                 .bg(if selected { rgb(th.sel) } else { rgb(th.panel) })
                 .cursor_pointer()
+                .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| {
+                    if cx.has_active_drag() && this.clear_slot_hover() {
+                        cx.notify();
+                    }
+                }))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.selected = Some(i);
                     this.edit_mode = false;
@@ -4265,14 +4288,15 @@ impl MemeView {
             };
             changed = true;
         }
-        // Hover is re-derived from hit-testing every move: the panel
-        // container clears it before child rows re-assert (parent
-        // listeners fire before child listeners).
-        if self.file_hover_slot.is_some() {
-            self.file_hover_slot = None;
-            changed = true;
-        }
         changed
+    }
+
+    /// Stage-2 hover clear for regions that are NOT image-slot rows.
+    /// (gpui gives no usable intra-window MouseExit, and ancestor
+    /// listeners can fire after child ones, so clearing lives on the
+    /// sibling regions instead of the panel container.)
+    fn clear_slot_hover(&mut self) -> bool {
+        self.file_hover_slot.take().is_some()
     }
 
     fn end_file_drag(&mut self) -> bool {
@@ -4373,6 +4397,10 @@ impl MemeView {
         self.selected = Some(j);
         self.invalidate();
     }
+}
+
+fn drag_debug() -> bool {
+    std::env::var("CHONK_DRAG").is_ok()
 }
 
 fn main() {
