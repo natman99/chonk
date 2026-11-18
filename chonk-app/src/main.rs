@@ -8,8 +8,7 @@ use chonk_core::tiny_skia as sk;
 use gpui::{
     App, AsyncApp, Bounds, ClickEvent, ClipboardEntry, Context, Corners, CursorStyle,
     ElementInputHandler, EntityInputHandler, ExternalPaths, FocusHandle, KeyBinding, MouseButton,
-    MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, RenderImage, ScrollDelta, ScrollEvent, SharedString,
+    MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, RenderImage, ScrollDelta, ScrollEvent, SharedString,
     UTF16Selection, Window, WindowBounds, WindowOptions, actions, canvas, div, fill, point,
     prelude::*, px, rgb, size, Div, IntoElement,
 };
@@ -330,6 +329,8 @@ struct MemeView {
     /// corner moves *relative* to the mouse (no snap-to-cursor); the
     /// caption gets a fit_box of the new rect and its text auto-fills it.
     resize_drag: Option<(usize, (f32, f32), (f32, f32))>,
+    /// Image-slot row currently under a platform file-drag hover.
+    file_hover_slot: Option<usize>,
     /// Cursor bucket from the last mouse move (0 arrow, 1 pointing hand):
     /// notify only on change so hover checks don't repaint every pixel.
     cursor_bucket: u8,
@@ -591,6 +592,7 @@ impl MemeView {
             pan: (0.0, 0.0),
             pan_drag: None,
             resize_drag: None,
+            file_hover_slot: None,
             cursor_bucket: 0,
             quote_mode: false,
             playing: false,
@@ -1741,6 +1743,36 @@ impl Render for MemeView {
 
         // Selection outline in document coords (converted to window px in the
         // paint closure); recomputed lazily is fine — selection changes rarely.
+        // Stored slot frames (template fill targets): dashed outlines so
+        // the letterbox target is visible while filling.
+        let slot_boxes: Vec<(usize, f32, f32)> = self
+            .doc
+            .layers
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| {
+                l.slot_box.is_some()
+                    && l.visible
+                    && matches!(l.kind, LayerKind::Image { .. })
+            })
+            .map(|(i, l)| (i, l.slot_box.unwrap().0, l.slot_box.unwrap().1))
+            .collect();
+        // layer_size needs &mut self, so the transform math runs after
+        // the immutable pass above.
+        let mut slot_rects: Vec<(f32, f32, f32, f32)> = Vec::new();
+        for (i, bw, bh) in slot_boxes {
+            if let Some((w0, h0)) = self.layer_size(i) {
+                let l = &self.doc.layers[i];
+                let (sx, sy) = (l.transform.scale.max(0.01), l.transform.sy().max(0.01));
+                // Frame top-left = image top-left minus centering offset.
+                slot_rects.push((
+                    l.transform.x - (bw - w0 * sx) * 0.5,
+                    l.transform.y - (bh - h0 * sy) * 0.5,
+                    bw,
+                    bh,
+                ));
+            }
+        }
         let sel_rect = self.selected.and_then(|i| {
             let (w, h) = self.layer_size(i)?;
             let l = &self.doc.layers[i];
@@ -2443,6 +2475,57 @@ impl Render for MemeView {
                             window.paint_quad(fill(Bounds { origin: point(origin.x - bt, origin.y + h), size: size(w + bt + bt, bt) }, bc));
                             window.paint_quad(fill(Bounds { origin: point(origin.x - bt, origin.y), size: size(bt, h) }, bc));
                             window.paint_quad(fill(Bounds { origin: point(origin.x + w, origin.y), size: size(bt, h) }, bc));
+                            // Slot frames: dashed accent rects (window-space
+                            // dashes, constant at any zoom).
+                            for (rx, ry, rw, rh) in &slot_rects {
+                                let k = disp;
+                                let x0 = origin.x + px(rx * k);
+                                let y0 = origin.y + px(ry * k);
+                                let w = px(rw * k);
+                                let h = px(rh * k);
+                                let t = px(1.0);
+                                let dash = px(6.0);
+                                let step = px(10.0);
+                                let c = rgb(accent);
+                                let mut off = px(0.0);
+                                while off < w {
+                                    let len = dash.min(w - off);
+                                    window.paint_quad(fill(
+                                        Bounds {
+                                            origin: point(x0 + off, y0 - t),
+                                            size: size(len, t),
+                                        },
+                                        c,
+                                    ));
+                                    window.paint_quad(fill(
+                                        Bounds {
+                                            origin: point(x0 + off, y0 + h),
+                                            size: size(len, t),
+                                        },
+                                        c,
+                                    ));
+                                    off += step;
+                                }
+                                let mut off = px(0.0);
+                                while off < h {
+                                    let len = dash.min(h - off);
+                                    window.paint_quad(fill(
+                                        Bounds {
+                                            origin: point(x0 - t, y0 + off),
+                                            size: size(t, len),
+                                        },
+                                        c,
+                                    ));
+                                    window.paint_quad(fill(
+                                        Bounds {
+                                            origin: point(x0 + w, y0 + off),
+                                            size: size(t, len),
+                                        },
+                                        c,
+                                    ));
+                                    off += step;
+                                }
+                            }
                             // Busy badge: accent square in the canvas' top-right
                             // while the worker encodes an export.
                             if busy {
@@ -2598,6 +2681,7 @@ impl MemeView {
             );
             for (idx, name, kind, preview) in slots {
                 let is_text = kind == chonk_core::SlotKind::Text;
+                let hovering = self.file_hover_slot == Some(idx);
                 let mut row = div()
                     .id(SharedString::from(format!("slotrow{idx}")))
                     .flex()
@@ -2606,6 +2690,12 @@ impl MemeView {
                     .gap_1()
                     .px_2()
                     .py_1()
+                    .border_1()
+                    .border_color(if hovering {
+                        rgb(th.accent)
+                    } else {
+                        rgb(th.panel)
+                    })
                     .cursor_pointer()
                     .bg(if self.selected == Some(idx) {
                         rgb(th.sel)
@@ -2658,13 +2748,38 @@ impl MemeView {
                                 .whitespace_nowrap()
                                 .text_size(px(10.0))
                                 .text_color(rgb(th.dim))
-                                .child("click or drop an image"),
+                                .child(if hovering {
+                                    "release to fill"
+                                } else {
+                                    "click or drop an image"
+                                }),
                         )
                         .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                             this.pick_slot_image(idx, cx);
                             cx.notify();
                         }))
+                        // Platform file drags synthesize MouseMove events,
+                        // so hover tracking works mid-drag: light the row
+                        // up when a file is over it.
+                        .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                            if cx.has_active_drag() {
+                                if this.file_hover_slot != Some(idx) {
+                                    this.file_hover_slot = Some(idx);
+                                    cx.notify();
+                                }
+                            } else if this.file_hover_slot.is_some() {
+                                this.file_hover_slot = None;
+                                cx.notify();
+                            }
+                        }))
+                        .on_mouse_exit(cx.listener(move |this, _: &MouseExitEvent, _, cx| {
+                            if this.file_hover_slot == Some(idx) {
+                                this.file_hover_slot = None;
+                                cx.notify();
+                            }
+                        }))
                         .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
+                            this.file_hover_slot = None;
                             if let Some(p) = paths
                                 .paths()
                                 .iter()

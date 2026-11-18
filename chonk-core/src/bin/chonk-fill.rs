@@ -85,7 +85,7 @@ fn main() {
             let img = image::open(fill_path).expect("cannot open fill image");
             let rgba = img.to_rgba8();
             let pm = chonk_core::codecs::rgba_to_pixmap(&rgba);
-            chonk_core::template::fill_image(&mut doc, name, &pm)
+            chonk_core::template::fill_image_fit(&mut doc, name, &pm)
         } else {
             chonk_core::template::fill_text(&mut doc, name, value)
         };

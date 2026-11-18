@@ -135,7 +135,10 @@ great — text-only templates are plain JSON and diff cleanly).
   size (captured when you mark the slot with `S`, updated when you drag
   the image's corner handles), so filling the same slot with a portrait
   and then a landscape fits both into the *same* frame. Want a
-  different frame? Drag the corner handles.
+  different frame? Drag the corner handles. The frame is drawn as a
+  **dashed outline** on the canvas so the target is always visible, and
+  while a file drag hovers a slot row, the row lights up with an accent
+  border ("release to fill").
 - **EXPORT** fills the loop: one click writes the PNG to
   `~/Pictures/Chonk`.
 
