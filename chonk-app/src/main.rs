@@ -2271,15 +2271,23 @@ impl Render for MemeView {
                                                 let rw = (x1 - x0) / w0;
                                                 let rh = (y1 - y0) / h0;
                                                 if ev.modifiers.shift {
-                                                    l.transform.scale =
-                                                        rw.clamp(0.02, 50.0);
-                                                    l.transform.scale_y =
-                                                        Some(rh.clamp(0.02, 50.0));
+                                                    let (ns, nsy) = (
+                                                        rw.clamp(0.02, 50.0),
+                                                        rh.clamp(0.02, 50.0),
+                                                    );
+                                                    l.transform.scale = ns;
+                                                    l.transform.scale_y = Some(nsy);
+                                                    if l.slot.is_some() {
+                                                        l.slot_box = Some((w0 * ns, h0 * nsy));
+                                                    }
                                                 } else {
                                                     let f =
                                                         ((rw + rh) * 0.5).clamp(0.02, 50.0);
                                                     l.transform.scale = f;
                                                     l.transform.scale_y = None;
+                                                    if l.slot.is_some() {
+                                                        l.slot_box = Some((w0 * f, h0 * f));
+                                                    }
                                                     // Aspect-locked: the ANCHOR
                                                     // corner stays fixed and the
                                                     // box extends toward the drag
@@ -4119,9 +4127,12 @@ impl MemeView {
             .iter()
             .filter_map(|x| x.slot.as_ref().map(|s| s.name.clone()))
             .collect();
+        // Native layer size for the slot box (borrow-safe: before get_mut).
+        let lsize = layer_size_of(&self.doc, &mut self.renderer, i);
         if let Some(l) = self.doc.layers.get_mut(i) {
             if l.slot.is_some() {
                 l.slot = None;
+                l.slot_box = None;
             } else {
                 let kind = match &l.kind {
                     chonk_core::LayerKind::Text { .. }
@@ -4139,6 +4150,15 @@ impl MemeView {
                     n += 1;
                 };
                 l.slot = Some(chonk_core::Slot { name, kind });
+                // Image slots remember their box so fills never drift.
+                if kind == chonk_core::SlotKind::Image {
+                    if let Some((w0, h0)) = lsize {
+                        l.slot_box = Some((
+                            w0 * l.transform.scale,
+                            h0 * l.transform.sy(),
+                        ));
+                    }
+                }
             }
             self.invalidate();
         }

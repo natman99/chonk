@@ -74,18 +74,24 @@ pub fn fill_image_fit(doc: &mut Document, name: &str, image: &sk::Pixmap) -> boo
         if let Some(sl) = &l.slot {
             if sl.name == name && sl.kind == SlotKind::Image {
                 if let LayerKind::Image { pixmap } = &mut l.kind {
-                    // Slot's current display box (before we swap pixels).
                     let disp_w = pixmap.width() as f32 * l.transform.scale;
                     let disp_h = pixmap.height() as f32 * l.transform.sy();
+                    // The STABLE slot box (falls back to the current
+                    // display size for slot-less layers / old files).
+                    let (bw, bh) = l.slot_box.unwrap_or((disp_w, disp_h));
+                    // Box top-left = image top-left minus the centering
+                    // offset the current fill introduced.
+                    let bx = l.transform.x - (bw - disp_w) * 0.5;
+                    let by = l.transform.y - (bh - disp_h) * 0.5;
                     *pixmap = image.clone();
                     let iw = image.width() as f32;
                     let ih = image.height() as f32;
-                    let s = (disp_w / iw).min(disp_h / ih).max(0.0001);
+                    let s = (bw / iw).min(bh / ih).max(0.0001);
                     l.transform.scale = s;
                     l.transform.scale_y = None;
                     // Center the contained image in the slot box.
-                    l.transform.x += (disp_w - iw * s) * 0.5;
-                    l.transform.y += (disp_h - ih * s) * 0.5;
+                    l.transform.x = bx + (bw - iw * s) * 0.5;
+                    l.transform.y = by + (bh - ih * s) * 0.5;
                     return true;
                 }
             }

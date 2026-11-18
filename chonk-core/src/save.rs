@@ -104,6 +104,8 @@ struct SavedLayer {
     scale: f32,
     #[serde(default)]
     scale_y: Option<f32>,
+    #[serde(default)]
+    slot_box: Option<(f32, f32)>,
     rotation_deg: f32,
     opacity: f32,
     visible: bool,
@@ -220,6 +222,7 @@ fn save_layer(l: &Layer) -> Result<SavedLayer, String> {
         y: l.transform.y,
         scale: l.transform.scale,
         scale_y: l.transform.scale_y,
+        slot_box: l.slot_box,
         rotation_deg: l.transform.rotation_deg,
         opacity: l.opacity,
         visible: l.visible,
@@ -274,6 +277,7 @@ fn load_layer(l: SavedLayer) -> Result<Layer, String> {
             name,
             kind: if k == 0 { SlotKind::Text } else { SlotKind::Image },
         }),
+        slot_box: l.slot_box,
         fry_depth: l.fry_depth,
     })
 }

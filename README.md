@@ -131,8 +131,11 @@ great — text-only templates are plain JSON and diff cleanly).
 - `[I]` image slot: click to pick a file, or drag an image straight onto
   the row. The photo **contain-fits** the slot's box — uniform scale,
   centered, never stretched — and the slot's position and style stay
-  exactly as the template author set them. Want a different box? Select
-  the image on the canvas and drag its corner handles.
+  exactly as the template author set them. The box is a real stored
+  size (captured when you mark the slot with `S`, updated when you drag
+  the image's corner handles), so filling the same slot with a portrait
+  and then a landscape fits both into the *same* frame. Want a
+  different frame? Drag the corner handles.
 - **EXPORT** fills the loop: one click writes the PNG to
   `~/Pictures/Chonk`.
 

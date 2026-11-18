@@ -225,6 +225,11 @@ pub struct Layer {
     /// clamped to the ladder). Lives on the layer so undo/redo and
     /// .chonk roundtrips keep the ladder position honest.
     pub fry_depth: u8,
+    /// Stable display-space box (w, h in canvas px) for an image slot.
+    /// Set when a slot is marked and follows corner-handle resizes, so
+    /// slot fills always fit the SAME box regardless of what image last
+    /// occupied it. `None` = use the layer's current display size.
+    pub slot_box: Option<(f32, f32)>,
 }
 
 /// A named, fillable slot in a template document.
@@ -244,7 +249,7 @@ pub enum SlotKind {
 
 impl Layer {
     pub fn new(kind: LayerKind) -> Self {
-        Self { kind, transform: Transform::default(), opacity: 1.0, visible: true, blend: BlendMode::Normal, slot: None, fry_depth: 0 }
+        Self { kind, transform: Transform::default(), opacity: 1.0, visible: true, blend: BlendMode::Normal, slot: None, fry_depth: 0, slot_box: None }
     }
 }
 

@@ -756,6 +756,13 @@ fn image_slot_fill_adopts_aspect() {
     } else {
         panic!("not an image");
     }
+    // The slot box is STABLE: a second fill fits the original 900x700
+    // box, not the letterboxed 350x700 the portrait left behind.
+    doc.layers[0].slot_box = Some((900.0, 700.0));
+    let wide = sk::Pixmap::new(800, 400).unwrap();
+    assert!(template::fill_image_fit(&mut doc, "photo", &wide));
+    let l = &doc.layers[0];
+    assert!((l.transform.scale - 1.125).abs() < 0.001, "fits original box");
     // Roundtrip keeps the non-uniform case too.
     doc.layers[0].transform.scale_y = Some(3.0);
     let path = std::env::temp_dir().join("chonk-scale-y-test.chonk");
@@ -763,4 +770,5 @@ fn image_slot_fill_adopts_aspect() {
     let back = chonk_core::save::load_chonk(&path).unwrap();
     std::fs::remove_file(&path).ok();
     assert_eq!(back.layers[0].transform.scale_y, Some(3.0));
+    assert_eq!(back.layers[0].slot_box, Some((900.0, 700.0)));
 }
