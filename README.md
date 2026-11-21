@@ -45,6 +45,7 @@ GIF exports animate when the document contains an animated layer.
 | Resize canvas to selected layer | `C` (first image added also adopts the canvas size) |
 | Resize caption box (text auto-fits inside) | drag the corner handles |
 | Resize image | drag the corner handles (aspect locked) |
+| Snap while moving | automatic: canvas edges/centers + other layers' edges/centers; guide lines show what you snapped to. Hold `Alt` mid-drag to move free |
 | Stretch image (free aspect) | `Shift` + drag the corner handles |
 | Impact mode (ALL CAPS, auto-size, outline, top band) | `I` |
 | Move caret while editing | `←` / `→`, or click in the text |

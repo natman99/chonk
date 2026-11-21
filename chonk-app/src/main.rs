@@ -366,6 +366,13 @@ struct MemeView {
     /// True once the in-progress drag has taken its snapshot (so a pure
     /// click, or a drag that never moves, creates no undo step).
     drag_snapshotted: bool,
+    /// Snap targets (doc-space x / y lines) gathered when a layer drag
+    /// starts: canvas edges/centers + every other visible layer's edges
+    /// and centers. Recomputed per drag, not per mouse-move.
+    drag_targets: (Vec<f32>, Vec<f32>),
+    /// Guide lines active during the current drag (0 = vertical at x,
+    /// 1 = horizontal at y; doc coords).
+    snap_guides: Vec<(u8, f32)>,
     last_snap_tag: Option<&'static str>,
     focus_handle: FocusHandle,
 }
@@ -536,6 +543,68 @@ fn style_is_plain_text(doc: &Document, i: usize) -> bool {
 
 /// Untransformed layer size in document pixels (free fn so event handlers
 /// can borrow doc and renderer disjointly).
+/// Layout-only bbox size: never rasterizes, safe on every mouse-move.
+fn layout_box_of(doc: &Document, renderer: &mut Renderer, i: usize) -> Option<(f32, f32)> {
+    let l = doc.layers.get(i)?;
+    if !l.visible {
+        return None;
+    }
+    Some(match &l.kind {
+        LayerKind::Text { text, style } => {
+            if let Some((bw, bh)) = style.fit_box {
+                (bw, bh)
+            } else {
+                renderer.text.layout_size(text, style)?
+            }
+        }
+        LayerKind::Bubble { w, h, .. } => (*w, *h),
+        LayerKind::Arrow {
+            kind,
+            x1,
+            y1,
+            x2,
+            y2,
+            ctrl,
+            width,
+            ..
+        } => {
+            let (_, _, aw, ah) =
+                chonk_core::arrow::arrow_bounds(*kind, *x1, *y1, *x2, *y2, *ctrl, *width);
+            (aw, ah)
+        }
+        LayerKind::Image { pixmap } => (pixmap.width() as f32, pixmap.height() as f32),
+        LayerKind::AnimatedImage { image } => {
+            let f = image.frame(0);
+            (f.width() as f32, f.height() as f32)
+        }
+        LayerKind::Svg { tree } => {
+            let pm = chonk_core::svg::render(tree);
+            (pm.width() as f32, pm.height() as f32)
+        }
+    })
+}
+
+/// Snap target lines for a layer drag: canvas edges/centers plus the
+/// edges/centers of every other visible layer's display box.
+fn snap_targets(doc: &Document, renderer: &mut Renderer, moving: usize) -> (Vec<f32>, Vec<f32>) {
+    let (docw, doch) = (doc.width as f32, doc.height as f32);
+    let mut tx = vec![0.0, docw / 2.0, docw];
+    let mut ty = vec![0.0, doch / 2.0, doch];
+    for (n, l) in doc.layers.iter().enumerate() {
+        if n == moving || !l.visible {
+            continue;
+        }
+        if let Some((w0, h0)) = layout_box_of(doc, renderer, n) {
+            let s = l.transform.scale.max(0.01);
+            let sy = l.transform.sy().max(0.01);
+            let (x, y) = (l.transform.x, l.transform.y);
+            tx.extend([x, x + w0 * s / 2.0, x + w0 * s]);
+            ty.extend([y, y + h0 * sy / 2.0, y + h0 * sy]);
+        }
+    }
+    (tx, ty)
+}
+
 fn layer_size_of(doc: &Document, renderer: &mut Renderer, i: usize) -> Option<(f32, f32)> {
     let layer = doc.layers.get(i)?;
     Some(match &layer.kind {
@@ -624,6 +693,8 @@ impl MemeView {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             drag_snapshotted: false,
+            drag_targets: (Vec::new(), Vec::new()),
+            snap_guides: Vec::new(),
             last_snap_tag: None,
             focus_handle: cx.focus_handle(),
         };
@@ -1826,6 +1897,7 @@ impl Render for MemeView {
             self.pan_drag = None;
             self.resize_drag = None;
             self.arrow_drag = None;
+            self.snap_guides.clear();
             self.cursor_bucket = 0;
             // A file drag cancelled/ended while we were away leaves
             // stale stage-1/2 highlights otherwise.
@@ -2010,6 +2082,7 @@ impl Render for MemeView {
                 this.pan_drag = None;
                 this.resize_drag = None;
                 this.arrow_drag = None;
+                this.snap_guides.clear();
                 this.cursor_bucket = 0;
                 cx.notify();
             }
@@ -2420,6 +2493,7 @@ impl Render for MemeView {
                             this.edit_mode = false; // selection change ends editing
                         }
                         if let Some(layer) = this.selected {
+                            this.drag_targets = snap_targets(&this.doc, &mut this.renderer, layer);
                             this.drag = Some((layer, ev.position.x / px(1.0), ev.position.y / px(1.0)));
                             this.drag_snapshotted = false;
                         } else {
@@ -2644,20 +2718,62 @@ impl Render for MemeView {
                             // render().
                             if let Some((w0, h0)) = layer_size_of(&this.doc, &mut this.renderer, layer) {
                                 let (docw, doch) = (this.doc.width as f32, this.doc.height as f32);
-                                let mut scale = 1.0;
-                                let mut newxy = (oldx, oldy);
-                                let mut scaley = 1.0f32;
-                                if let Some(l) = this.doc.layers.get_mut(layer) {
-                                    scale = l.transform.scale.max(0.01);
-                                    scaley = l.transform.sy().max(0.01);
-                                    let (w, h) = (w0 * scale, h0 * scaley);
-                                    l.transform.x = l.transform.x
-                                        .clamp((docw - w).min(0.0), (docw - w).max(0.0));
-                                    l.transform.y = l.transform.y
-                                        .clamp((doch - h).min(0.0), (doch - h).max(0.0));
-                                    newxy = (l.transform.x, l.transform.y);
+                                let (scale, scaley) = this
+                                    .doc
+                                    .layers
+                                    .get(layer)
+                                    .map(|l| (l.transform.scale.max(0.01), l.transform.sy().max(0.01)))
+                                    .unwrap_or((1.0, 1.0));
+                                let (w, h) = (w0 * scale, h0 * scaley);
+                                let (mut nx, mut ny) = (oldx, oldy);
+                                // Snap the layer's left/center/right (and
+                                // top/middle/bottom) to the nearest target
+                                // within 6 window px. Alt held = free move.
+                                this.snap_guides.clear();
+                                if !ev.modifiers.alt {
+                                    let thr = 6.0 / this.view_disp.max(0.001);
+                                    let mut bx = f32::MAX;
+                                    let mut boff = 0.0f32;
+                                    let mut bt = 0.0f32;
+                                    for &t in this.drag_targets.0.iter() {
+                                        for mc in [nx, nx + w * 0.5, nx + w] {
+                                            let d = t - mc;
+                                            if d.abs() < bx {
+                                                bx = d.abs();
+                                                boff = d;
+                                                bt = t;
+                                            }
+                                        }
+                                    }
+                                    if bx <= thr {
+                                        nx += boff;
+                                        this.snap_guides.push((0, bt));
+                                    }
+                                    let mut by = f32::MAX;
+                                    let mut boffy = 0.0f32;
+                                    let mut bty = 0.0f32;
+                                    for &t in this.drag_targets.1.iter() {
+                                        for mc in [ny, ny + h * 0.5, ny + h] {
+                                            let d = t - mc;
+                                            if d.abs() < by {
+                                                by = d.abs();
+                                                boffy = d;
+                                                bty = t;
+                                            }
+                                        }
+                                    }
+                                    if by <= thr {
+                                        ny += boffy;
+                                        this.snap_guides.push((1, bty));
+                                    }
                                 }
-                                let (newx, newy) = newxy;
+                                nx = nx.clamp((docw - w).min(0.0), (docw - w).max(0.0));
+                                ny = ny.clamp((doch - h).min(0.0), (doch - h).max(0.0));
+                                if let Some(l) = this.doc.layers.get_mut(layer) {
+                                    l.transform.x = nx;
+                                    l.transform.y = ny;
+                                }
+                                let (newx, newy) = (nx, ny);
                                 let (w, h) = (w0 * scale, h0 * scaley);
                                 rect = (
                                     oldx.min(newx) - 2.0,
@@ -2681,6 +2797,7 @@ impl Render for MemeView {
                         this.pan_drag = None;
                         this.resize_drag = None;
                         this.arrow_drag = None;
+                        this.snap_guides.clear();
                     }))
                     // Wayland/X11 file drops (gpui turns them into a drag
                     // session carrying ExternalPaths).
@@ -2719,6 +2836,8 @@ impl Render for MemeView {
                             let caret_geom = caret_geom;
                             let disp = self.view_disp;
                             let cursor_bucket = self.cursor_bucket;
+                            let guides = self.snap_guides.clone();
+                            let (vw, vh) = self.view_size;
                             move |bounds, _bounds, window, cx| {
                                 // Route typed characters (IME included) to the
                                 // view's EntityInputHandler while focused.
@@ -2845,6 +2964,23 @@ impl Render for MemeView {
                                     }
                                 }
                                 // Arrow endpoints: same 9px squares.
+                                // Snap guide lines span the canvas while
+                                // the drag is snapped to a target.
+                                for (axis, gp) in guides.iter() {
+                                    let k = disp;
+                                    let b = if *axis == 0 {
+                                        Bounds {
+                                            origin: point(origin.x + px(gp * k), origin.y),
+                                            size: size(px(1.0), px(vh * k)),
+                                        }
+                                    } else {
+                                        Bounds {
+                                            origin: point(origin.x, origin.y + px(gp * k)),
+                                            size: size(px(vw * k), px(1.0)),
+                                        }
+                                    };
+                                    window.paint_quad(fill(b, rgb(accent)));
+                                }
                                 if let Some(pts) = &arrow_pts {
                                     let k = disp;
                                     let hs = px(9.0);
