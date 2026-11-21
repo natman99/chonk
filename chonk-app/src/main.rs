@@ -1827,6 +1827,19 @@ impl Render for MemeView {
             self.resize_drag = None;
             self.arrow_drag = None;
             self.cursor_bucket = 0;
+            // A file drag cancelled/ended while we were away leaves
+            // stale stage-1/2 highlights otherwise.
+            if self.file_drag_active || self.file_hover_slot.is_some() {
+                self.file_drag_active = false;
+                self.file_hover_slot = None;
+                if self
+                    .status
+                    .as_deref()
+                    .is_some_and(|st| st.starts_with("file drag:"))
+                {
+                    self.status = None;
+                }
+            }
         }
         // Send at most one composite job per frame to the render worker;
         // rasterization never happens on the UI thread.
@@ -1983,8 +1996,27 @@ impl Render for MemeView {
         // None falls back to painting at the text box's right edge.
         let caret_geom = self.caret_doc_geom();
 
+        // gpui routes mouse-up to the hitbox under the cursor: a drag
+        // released anywhere outside the canvas (sidebar, status bar,
+        // padding) would otherwise stay live. The root catches them all;
+        // the canvas's own handler runs first and this is idempotent.
+        let end_drag = cx.listener(|this: &mut MemeView, _: &MouseUpEvent, _, cx| {
+            if this.drag.is_some()
+                || this.pan_drag.is_some()
+                || this.resize_drag.is_some()
+                || this.arrow_drag.is_some()
+            {
+                this.drag = None;
+                this.pan_drag = None;
+                this.resize_drag = None;
+                this.arrow_drag = None;
+                this.cursor_bucket = 0;
+                cx.notify();
+            }
+        });
         div()
             .size_full()
+            .on_mouse_up(MouseButton::Left, end_drag)
             .bg(rgb(th.bg))
             .p_3()
             .flex()
@@ -2927,7 +2959,8 @@ impl MemeView {
                 if this.end_file_drag() {
                     cx.notify();
                 }
-            }));
+            }))
+            ;
         if !slots.is_empty() {
             panel = panel.child(
                 div()
