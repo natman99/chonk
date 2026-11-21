@@ -123,7 +123,14 @@ enum SavedKind {
     Svg { source: String },
     Text { text: String, style: SavedStyle },
     Bubble { bk: u8, text: String, style: SavedStyle, w: f32, h: f32, tail: (f32, f32) },
-    Arrow { ak: u8, pts: (f32, f32, f32, f32), width: f32, rgba: (u8, u8, u8, u8) },
+    Arrow {
+        ak: u8,
+        pts: (f32, f32, f32, f32),
+        #[serde(default)]
+        ctrl: Option<(f32, f32)>,
+        width: f32,
+        rgba: (u8, u8, u8, u8),
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -216,12 +223,13 @@ fn save_layer(l: &Layer) -> Result<SavedLayer, String> {
             h: *h,
             tail: *tail,
         },
-        LayerKind::Arrow { kind, x1, y1, x2, y2, width, rgba } => SavedKind::Arrow {
+        LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, width, rgba } => SavedKind::Arrow {
             ak: match kind {
                 crate::arrow::ArrowKind::Straight => 0,
                 crate::arrow::ArrowKind::Curved => 1,
             },
             pts: (*x1, *y1, *x2, *y2),
+            ctrl: Some(*ctrl),
             width: *width,
             rgba: *rgba,
         },
@@ -270,7 +278,7 @@ fn load_layer(l: SavedLayer) -> Result<Layer, String> {
             h,
             tail,
         },
-        SavedKind::Arrow { ak, pts, width, rgba } => LayerKind::Arrow {
+        SavedKind::Arrow { ak, pts, ctrl, width, rgba } => LayerKind::Arrow {
             kind: if ak == 1 {
                 crate::arrow::ArrowKind::Curved
             } else {
@@ -280,6 +288,9 @@ fn load_layer(l: SavedLayer) -> Result<Layer, String> {
             y1: pts.1,
             x2: pts.2,
             y2: pts.3,
+            ctrl: ctrl.unwrap_or_else(|| {
+                crate::arrow::default_ctrl(pts.0, pts.1, pts.2, pts.3)
+            }),
             width,
             rgba,
         },

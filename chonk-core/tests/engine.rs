@@ -781,12 +781,23 @@ fn arrow_render_and_roundtrip() {
     doc.add_arrow(ArrowKind::Curved, (600.0, 100.0), (200.0, 500.0), 14.0, (245, 245, 245, 255));
     let mut r = chonk_core::Renderer::new();
     let out = r.composite(&doc);
-    // Head tip pixel (400,300) is stroked red on the straight arrow.
-    let c = out.pixel(400, 300).expect("pixel");
-    assert!(c.red() > 150 && c.green() < 90, "head tip is red: {c:?}");
+
+    // Regression: the shaft must NOT poke past the head tip. One px
+    // beyond the tip along the shaft direction stays transparent.
+    let out2 = {
+        let mut d2 = Document::new(800, 600);
+        d2.add_arrow(ArrowKind::Straight, (100.0, 300.0), (400.0, 300.0), 10.0, (220, 38, 38, 255));
+        r.composite(&d2)
+    };
+    // Head interior (5px back from the tip) is red; one px past the tip
+    // is clear (the old round shaft cap used to bleed through here).
+    let c = out2.pixel(395, 300).expect("pixel");
+    assert!(c.red() > 150 && c.green() < 90, "head interior is red: {c:?}");
+    assert!(out2.pixel(402, 300).is_none_or(|c| c.alpha() == 0), "nothing past the tip");
     // Offset contract mirrors bounds.
-    let (minx, miny, w, h) = arrow::arrow_bounds(ArrowKind::Straight, 50.0, 50.0, 400.0, 300.0, 10.0);
-    let off = arrow::arrow_offset(ArrowKind::Straight, 50.0, 50.0, 400.0, 300.0, 10.0);
+    let dc = arrow::default_ctrl(50.0, 50.0, 400.0, 300.0);
+    let (minx, miny, w, h) = arrow::arrow_bounds(ArrowKind::Straight, 50.0, 50.0, 400.0, 300.0, dc, 10.0);
+    let off = arrow::arrow_offset(ArrowKind::Straight, 50.0, 50.0, 400.0, 300.0, dc, 10.0);
     assert!((off.0 - minx).abs() < 0.01 && (off.1 - miny).abs() < 0.01);
     assert!(w > 350.0 && h > 250.0);
     // .chonk roundtrip.

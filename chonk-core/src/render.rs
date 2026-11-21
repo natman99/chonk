@@ -255,18 +255,18 @@ impl Renderer {
                     };
                     blit(canvas, &pm, &t, layer.opacity, layer.blend, scale);
                 }
-                LayerKind::Arrow { kind, x1, y1, x2, y2, width, rgba } => {
-                    let key = format!("{kind:?}{x1}x{y1}->{x2}x{y2}w{width}{rgba:?}");
+                LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, width, rgba } => {
+                    let key = format!("{kind:?}{x1}x{y1}->{x2}x{y2}@{ctrl:?}w{width}{rgba:?}");
                     let pm = self.arrow_cache.get(&key).cloned().unwrap_or_else(|| {
                         std::sync::Arc::new(
-                            crate::arrow::render_arrow(*kind, *x1, *y1, *x2, *y2, *width, *rgba)
+                            crate::arrow::render_arrow(*kind, *x1, *y1, *x2, *y2, *ctrl, *width, *rgba)
                                 .unwrap_or_else(|| sk::Pixmap::new(1, 1).expect("1x1 pixmap")),
                         )
                     });
                     if self.arrow_cache.len() > 64 {
                         self.arrow_cache.clear();
                     }
-                    let off = crate::arrow::arrow_offset(*kind, *x1, *y1, *x2, *y2, *width);
+                    let off = crate::arrow::arrow_offset(*kind, *x1, *y1, *x2, *y2, *ctrl, *width);
                     let t = crate::Transform {
                         x: layer.transform.x + off.0,
                         y: layer.transform.y + off.1,

@@ -549,9 +549,9 @@ fn layer_size_of(doc: &Document, renderer: &mut Renderer, i: usize) -> Option<(f
             (pm.width() as f32, pm.height() as f32)
         }
         LayerKind::Bubble { w, h, .. } => (*w, *h),
-        LayerKind::Arrow { kind, x1, y1, x2, y2, width, .. } => {
+        LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, width, .. } => {
             let (_, _, w, h) =
-                chonk_core::arrow::arrow_bounds(*kind, *x1, *y1, *x2, *y2, *width);
+                chonk_core::arrow::arrow_bounds(*kind, *x1, *y1, *x2, *y2, *ctrl, *width);
             (w, h)
         }
         LayerKind::Text { text, style } => {
@@ -848,15 +848,20 @@ impl MemeView {
     fn arrow_endpoint_grab(&mut self, dx: f32, dy: f32) -> Option<u8> {
         let i = self.selected?;
         let l = self.doc.layers.get(i)?;
-        let (kind, x1, y1, x2, y2, width) = match &l.kind {
-            LayerKind::Arrow { kind, x1, y1, x2, y2, width, .. } => (*kind, *x1, *y1, *x2, *y2, *width),
+        let (kind, x1, y1, x2, y2, ctrl, width) = match &l.kind {
+            LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, width, .. } => {
+                (*kind, *x1, *y1, *x2, *y2, *ctrl, *width)
+            }
             _ => return None,
         };
         let t = &l.transform;
         let sc = t.scale.max(0.01);
         let r = 9.0 / self.view_disp.max(0.01);
-        let pts = [(t.x + x1 * sc, t.y + y1 * sc), (t.x + x2 * sc, t.y + y2 * sc)];
-        let _ = (kind, width);
+        let mut pts = vec![(t.x + x1 * sc, t.y + y1 * sc), (t.x + x2 * sc, t.y + y2 * sc)];
+        if kind == chonk_core::ArrowKind::Curved {
+            pts.push((t.x + ctrl.0 * sc, t.y + ctrl.1 * sc));
+        }
+        let _ = width;
         pts.iter().position(|(px, py)| (dx - px).hypot(dy - py) <= r).map(|p| p as u8)
     }
 
@@ -866,9 +871,9 @@ impl MemeView {
     /// width, shape): points shift local, transform absorbs the delta.
     fn normalize_arrow(&mut self, i: usize) {
         if let Some(l) = self.doc.layers.get_mut(i) {
-            if let LayerKind::Arrow { kind, x1, y1, x2, y2, width, .. } = &mut l.kind {
+            if let LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, width, .. } = &mut l.kind {
                 let (minx, miny, _, _) =
-                    chonk_core::arrow::arrow_bounds(*kind, *x1, *y1, *x2, *y2, *width);
+                    chonk_core::arrow::arrow_bounds(*kind, *x1, *y1, *x2, *y2, *ctrl, *width);
                 *x1 -= minx;
                 *y1 -= miny;
                 *x2 -= minx;
@@ -882,11 +887,16 @@ impl MemeView {
     fn cycle_arrow_kind(&mut self) {
         let Some(i) = self.selected else { return };
         self.snapshot_tagged("arrowkind");
-        if let Some(LayerKind::Arrow { kind, .. }) = self.doc.layers.get_mut(i).map(|l| &mut l.kind) {
+        if let Some(LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, .. }) =
+            self.doc.layers.get_mut(i).map(|l| &mut l.kind)
+        {
             *kind = match kind {
                 chonk_core::ArrowKind::Straight => chonk_core::ArrowKind::Curved,
                 chonk_core::ArrowKind::Curved => chonk_core::ArrowKind::Straight,
             };
+            if *kind == chonk_core::ArrowKind::Curved {
+                *ctrl = chonk_core::arrow::default_ctrl(*x1, *y1, *x2, *y2);
+            }
         }
         if let Some(l) = self.doc.layers.get(i) {
             if matches!(l.kind, LayerKind::Arrow { .. }) {
@@ -1804,6 +1814,20 @@ impl EntityInputHandler for MemeView {
 
 impl Render for MemeView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Window focus loss swallows the eventual mouse-up: drop every
+        // in-flight drag so refocusing never resumes a stale gesture.
+        if !_window.is_window_active()
+            && (self.drag.is_some()
+                || self.pan_drag.is_some()
+                || self.resize_drag.is_some()
+                || self.arrow_drag.is_some())
+        {
+            self.drag = None;
+            self.pan_drag = None;
+            self.resize_drag = None;
+            self.arrow_drag = None;
+            self.cursor_bucket = 0;
+        }
         // Send at most one composite job per frame to the render worker;
         // rasterization never happens on the UI thread.
         if self.dirty && !self.in_flight {
@@ -1922,13 +1946,17 @@ impl Render for MemeView {
             }
         }
         // Selected arrow endpoints (doc coords) for the handle squares.
-        let arrow_pts = self.selected.and_then(|i| {
+        let arrow_pts: Option<Vec<(f32, f32)>> = self.selected.and_then(|i| {
             let l = &self.doc.layers[i];
             match &l.kind {
-                LayerKind::Arrow { x1, y1, x2, y2, .. } => {
+                LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, .. } => {
                     let t = &l.transform;
                     let sc = t.scale.max(0.01);
-                    Some([(t.x + x1 * sc, t.y + y1 * sc), (t.x + x2 * sc, t.y + y2 * sc)])
+                    let mut pts = vec![(t.x + x1 * sc, t.y + y1 * sc), (t.x + x2 * sc, t.y + y2 * sc)];
+                    if *kind == chonk_core::ArrowKind::Curved {
+                        pts.push((t.x + ctrl.0 * sc, t.y + ctrl.1 * sc));
+                    }
+                    Some(pts)
                 }
                 _ => None,
             }
@@ -2443,15 +2471,17 @@ impl Render for MemeView {
                                 .map(|l| (l.transform.scale.max(0.01), l.transform.x, l.transform.y))
                                 .unwrap_or((1.0, 0.0, 0.0));
                             let (lx, ly) = ((dx - tx) / sc, (dy - ty) / sc);
-                            if let Some(LayerKind::Arrow { x1, y1, x2, y2, .. }) =
+                            if let Some(LayerKind::Arrow { x1, y1, x2, y2, ctrl, .. }) =
                                 this.doc.layers.get_mut(layer).map(|l| &mut l.kind)
                             {
                                 if ep == 0 {
                                     *x1 = lx;
                                     *y1 = ly;
-                                } else {
+                                } else if ep == 1 {
                                     *x2 = lx;
                                     *y2 = ly;
+                                } else {
+                                    *ctrl = (lx, ly);
                                 }
                             }
                             this.normalize_arrow(layer);
@@ -2651,6 +2681,7 @@ impl Render for MemeView {
                             let editing = self.edit_mode;
                             let border = th.border;
                             let accent = th.accent;
+                            let dim = th.dim;
                             let caret = th.caret;
                             let busy = self.busy;
                             let caret_geom = caret_geom;
@@ -2782,18 +2813,23 @@ impl Render for MemeView {
                                     }
                                 }
                                 // Arrow endpoints: same 9px squares.
-                                if let Some([(ax1, ay1), (ax2, ay2)]) = arrow_pts {
+                                if let Some(pts) = &arrow_pts {
                                     let k = disp;
                                     let hs = px(9.0);
-                                    let c = rgb(accent);
-                                    for (hx, hy) in [
-                                        (origin.x + px(ax1 * k), origin.y + px(ay1 * k)),
-                                        (origin.x + px(ax2 * k), origin.y + px(ay2 * k)),
-                                    ] {
+                                    for (n, (axp, ayp)) in pts.iter().enumerate() {
+                                        // Endpoints in accent, the bezier
+                                        // control handle dimmer + smaller.
+                                        let (sz, c) = if n < 2 {
+                                            (hs, rgb(accent))
+                                        } else {
+                                            (px(7.0), rgb(dim))
+                                        };
+                                        let hx = origin.x + px(axp * k);
+                                        let hy = origin.y + px(ayp * k);
                                         window.paint_quad(fill(
                                             Bounds {
-                                                origin: point(hx - hs / 2.0, hy - hs / 2.0),
-                                                size: size(hs, hs),
+                                                origin: point(hx - sz / 2.0, hy - sz / 2.0),
+                                                size: size(sz, sz),
                                             },
                                             c,
                                         ));

@@ -131,6 +131,8 @@ pub enum LayerKind {
         y1: f32,
         x2: f32,
         y2: f32,
+        /// Bezier control point (Curved only; draggable in the UI).
+        ctrl: (f32, f32),
         width: f32,
         rgba: (u8, u8, u8, u8),
     },
@@ -349,7 +351,8 @@ impl Document {
         width: f32,
         rgba: (u8, u8, u8, u8),
     ) -> &mut Layer {
-        self.add_layer(LayerKind::Arrow { kind, x1, y1, x2, y2, width, rgba })
+        let ctrl = crate::arrow::default_ctrl(x1, y1, x2, y2);
+        self.add_layer(LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, width, rgba })
     }
 
     /// Resize the canvas, clamping every layer back into bounds.
