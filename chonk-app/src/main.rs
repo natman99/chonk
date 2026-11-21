@@ -818,6 +818,7 @@ impl MemeView {
         }
         let w = (docw.min(doch) * 0.012).clamp(4.0, 14.0);
         self.doc.add_arrow(chonk_core::ArrowKind::Straight, tail, (dx, dy), w, (220, 38, 38, 255));
+        self.normalize_arrow(self.doc.layers.len() - 1);
         const MW: f32 = 420.0;
         const FS: f32 = 56.0;
         self.doc.add_text(
@@ -859,6 +860,25 @@ impl MemeView {
         pts.iter().position(|(px, py)| (dx - px).hypot(dy - py) <= r).map(|p| p as u8)
     }
 
+    /// Arrows must keep transform = bounds-min so the generic hitbox,
+    /// outline, and drag math (origin + size) matches the drawn stroke.
+    /// Call after ANY arrow geometry mutation (create, endpoint drag,
+    /// width, shape): points shift local, transform absorbs the delta.
+    fn normalize_arrow(&mut self, i: usize) {
+        if let Some(l) = self.doc.layers.get_mut(i) {
+            if let LayerKind::Arrow { kind, x1, y1, x2, y2, width, .. } = &mut l.kind {
+                let (minx, miny, _, _) =
+                    chonk_core::arrow::arrow_bounds(*kind, *x1, *y1, *x2, *y2, *width);
+                *x1 -= minx;
+                *y1 -= miny;
+                *x2 -= minx;
+                *y2 -= miny;
+                l.transform.x += minx;
+                l.transform.y += miny;
+            }
+        }
+    }
+
     fn cycle_arrow_kind(&mut self) {
         let Some(i) = self.selected else { return };
         self.snapshot_tagged("arrowkind");
@@ -867,6 +887,11 @@ impl MemeView {
                 chonk_core::ArrowKind::Straight => chonk_core::ArrowKind::Curved,
                 chonk_core::ArrowKind::Curved => chonk_core::ArrowKind::Straight,
             };
+        }
+        if let Some(l) = self.doc.layers.get(i) {
+            if matches!(l.kind, LayerKind::Arrow { .. }) {
+                self.normalize_arrow(i);
+            }
             self.invalidate();
         }
     }
@@ -877,6 +902,11 @@ impl MemeView {
         if let Some(LayerKind::Arrow { width, .. }) = self.doc.layers.get_mut(i).map(|l| &mut l.kind) {
             let f = if dir > 0 { 1.25 } else { 0.8 };
             *width = (*width * f).clamp(1.0, 200.0);
+        }
+        if let Some(l) = self.doc.layers.get(i) {
+            if matches!(l.kind, LayerKind::Arrow { .. }) {
+                self.normalize_arrow(i);
+            }
             self.invalidate();
         }
     }
@@ -2423,8 +2453,9 @@ impl Render for MemeView {
                                     *x2 = lx;
                                     *y2 = ly;
                                 }
-                                this.invalidate();
                             }
+                            this.normalize_arrow(layer);
+                            this.invalidate();
                             cx.notify();
                             return;
                         }
