@@ -184,6 +184,8 @@ aware line breaking. Do this BEFORE Cluster 6-warp and 7-glyph-explosion.
 
 ## Cluster 11 — Annotation layer family
 - [U] "Label this": click a region → arrow layer + text, auto-placed away
+  (DONE: `V` + click; endpoint handles re-aim; straight/curved, width,
+  color rows; .chonk roundtrip. Hand-drawn wobble still open).
   from busy zones (Cluster 4), tail snaps to click point.
 - [A] Bubble shapes as first-class layers: DONE for the core — speech/
   thought/shout vector layers (B to place, corner-resize, editable text,

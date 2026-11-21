@@ -133,3 +133,5 @@ Planned / Tested-out come below. Perf numbers live in PERFORMANCE.md.
 - Selection outline clips at doc edge when layer sits at 0,0 (cosmetic).
 - Text hitbox = layout box, not visible glyph bounds (outline shows the box;
   consistent, but worth a tighter bbox later).
+
+- [x] Arrow annotations (V + click label-this, endpoint handles, properties rows, .chonk roundtrip)

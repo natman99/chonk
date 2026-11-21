@@ -25,6 +25,7 @@ actions!(
         Redo,
         AddText,
         AddBubble,
+        AddArrow,
         DeleteLayer,
         NudgeUp,
         NudgeDown,
@@ -267,6 +268,7 @@ fn layer_name(l: &chonk_core::document::Layer) -> String {
         LayerKind::Image { pixmap } => format!("image {}×{}", pixmap.width(), pixmap.height()),
         LayerKind::AnimatedImage { image } => format!("gif {} frames", image.frame_count()),
         LayerKind::Svg { .. } => "svg".to_string(),
+        LayerKind::Arrow { .. } => "arrow".to_string(),
     }
 }
 
@@ -287,6 +289,10 @@ struct MemeView {
     pending_text_place: bool,
     /// B armed: the next canvas click places a speech bubble there.
     pending_bubble_place: bool,
+    /// V armed: the next canvas click drops an arrow + label there.
+    pending_arrow_place: bool,
+    /// Dragging an arrow endpoint: (layer, endpoint 0=tail 1=head).
+    arrow_drag: Option<(usize, u8)>,
     /// Open properties picker (search + option list in the sidebar).
     picker: Option<Picker>,
     /// Per-edit-session text history: (text, caret) snapshots taken at
@@ -406,7 +412,7 @@ fn load_path(doc: &mut Document, path: &str) -> Result<Option<usize>, String> {
                 tree.size().width().max(1.0) as u32,
                 tree.size().height().max(1.0) as u32,
             )),
-            LayerKind::Text { .. } | LayerKind::Bubble { .. } => None,
+            LayerKind::Text { .. } | LayerKind::Bubble { .. } | LayerKind::Arrow { .. } => None,
         }) {
             doc.set_size(w, h);
         }
@@ -543,6 +549,11 @@ fn layer_size_of(doc: &Document, renderer: &mut Renderer, i: usize) -> Option<(f
             (pm.width() as f32, pm.height() as f32)
         }
         LayerKind::Bubble { w, h, .. } => (*w, *h),
+        LayerKind::Arrow { kind, x1, y1, x2, y2, width, .. } => {
+            let (_, _, w, h) =
+                chonk_core::arrow::arrow_bounds(*kind, *x1, *y1, *x2, *y2, *width);
+            (w, h)
+        }
         LayerKind::Text { text, style } => {
             // A caption with a manual box reports the BOX, not the ink:
             // handles, outline, and hit area stay exactly where the user
@@ -575,6 +586,8 @@ impl MemeView {
             layer_clip: None,
             pending_text_place: false,
             pending_bubble_place: false,
+            pending_arrow_place: false,
+            arrow_drag: None,
             picker: None,
             text_undo: Vec::new(),
             text_redo: Vec::new(),
@@ -766,6 +779,106 @@ impl MemeView {
         self.caret_pos = 0;
         self.edit_mode = true;
         self.recomposite();
+    }
+
+    fn arm_arrow(&mut self) {
+        self.pending_arrow_place = true;
+        self.edit_mode = false;
+        self.status = Some("click what to label (arrow + caption)".into());
+    }
+
+    /// V then click: arrow head at the click, tail + caption auto-placed
+    /// in a clear diagonal pocket around it (P-style clearance, cheap
+    /// version: four candidates, first that fits wins).
+    fn place_arrow_at(&mut self, dx: f32, dy: f32) {
+        self.pending_arrow_place = false;
+        self.snapshot();
+        let (docw, doch) = (self.doc.width as f32, self.doc.height as f32);
+        let d = (docw.min(doch) * 0.18).clamp(80.0, 400.0);
+        let mut rects: Vec<(f32, f32, f32, f32)> = Vec::new();
+        for i in 0..self.doc.layers.len() {
+            if let Some(r) = self.layer_doc_rect(i) {
+                rects.push(r);
+            }
+        }
+        let (cw, ch) = (260.0f32, 70.0f32);
+        let cands: [(f32, f32); 4] = [(d, d), (-d, d), (d, -d), (-d, -d)];
+        let mut tail = (dx + d, dy + d);
+        for &(ox, oy) in &cands {
+            let tx = dx + ox - if ox < 0.0 { cw } else { 0.0 };
+            let ty = dy + oy - if oy < 0.0 { ch } else { 0.0 };
+            let inb = tx > 4.0 && ty > 4.0 && tx + cw < docw - 4.0 && ty + ch < doch - 4.0;
+            let clear = !rects
+                .iter()
+                .any(|(x0, y0, x1, y1)| tx < *x1 && tx + cw > *x0 && ty < *y1 && ty + ch > *y0);
+            if inb && clear {
+                tail = (dx + ox, dy + oy);
+                break;
+            }
+        }
+        let w = (docw.min(doch) * 0.012).clamp(4.0, 14.0);
+        self.doc.add_arrow(chonk_core::ArrowKind::Straight, tail, (dx, dy), w, (220, 38, 38, 255));
+        const MW: f32 = 420.0;
+        const FS: f32 = 56.0;
+        self.doc.add_text(
+            "",
+            TextStyle {
+                font_family: "Noto Sans".into(),
+                font_size: FS,
+                fill: sk::Color::from_rgba8(255, 255, 255, 255),
+                stroke: Some((sk::Color::from_rgba8(0, 0, 0, 255), 6.0)),
+                align: TextAlign::Center,
+                max_width: Some(MW),
+                ..TextStyle::default()
+            },
+        );
+        if let Some(l) = self.doc.layers.last_mut() {
+            l.transform.x = tail.0 - MW / 2.0;
+            l.transform.y = tail.1 - FS * 0.4;
+        }
+        self.selected = Some(self.doc.layers.len() - 1);
+        self.caret_pos = 0;
+        self.edit_mode = true;
+        self.recomposite();
+    }
+
+    /// Window-space 9px grab radius around the selected arrow's
+    /// endpoints; returns 0 (tail) or 1 (head).
+    fn arrow_endpoint_grab(&mut self, dx: f32, dy: f32) -> Option<u8> {
+        let i = self.selected?;
+        let l = self.doc.layers.get(i)?;
+        let (kind, x1, y1, x2, y2, width) = match &l.kind {
+            LayerKind::Arrow { kind, x1, y1, x2, y2, width, .. } => (*kind, *x1, *y1, *x2, *y2, *width),
+            _ => return None,
+        };
+        let t = &l.transform;
+        let sc = t.scale.max(0.01);
+        let r = 9.0 / self.view_disp.max(0.01);
+        let pts = [(t.x + x1 * sc, t.y + y1 * sc), (t.x + x2 * sc, t.y + y2 * sc)];
+        let _ = (kind, width);
+        pts.iter().position(|(px, py)| (dx - px).hypot(dy - py) <= r).map(|p| p as u8)
+    }
+
+    fn cycle_arrow_kind(&mut self) {
+        let Some(i) = self.selected else { return };
+        self.snapshot_tagged("arrowkind");
+        if let Some(LayerKind::Arrow { kind, .. }) = self.doc.layers.get_mut(i).map(|l| &mut l.kind) {
+            *kind = match kind {
+                chonk_core::ArrowKind::Straight => chonk_core::ArrowKind::Curved,
+                chonk_core::ArrowKind::Curved => chonk_core::ArrowKind::Straight,
+            };
+            self.invalidate();
+        }
+    }
+
+    fn adjust_arrow_width(&mut self, dir: i32) {
+        let Some(i) = self.selected else { return };
+        self.snapshot_tagged("arrowwidth");
+        if let Some(LayerKind::Arrow { width, .. }) = self.doc.layers.get_mut(i).map(|l| &mut l.kind) {
+            let f = if dir > 0 { 1.25 } else { 0.8 };
+            *width = (*width * f).clamp(1.0, 200.0);
+            self.invalidate();
+        }
     }
 
     fn place_bubble_at(&mut self, dx: f32, dy: f32) {
@@ -1778,6 +1891,18 @@ impl Render for MemeView {
                 ));
             }
         }
+        // Selected arrow endpoints (doc coords) for the handle squares.
+        let arrow_pts = self.selected.and_then(|i| {
+            let l = &self.doc.layers[i];
+            match &l.kind {
+                LayerKind::Arrow { x1, y1, x2, y2, .. } => {
+                    let t = &l.transform;
+                    let sc = t.scale.max(0.01);
+                    Some([(t.x + x1 * sc, t.y + y1 * sc), (t.x + x2 * sc, t.y + y2 * sc)])
+                }
+                _ => None,
+            }
+        });
         let sel_rect = self.selected.and_then(|i| {
             let (w, h) = self.layer_size(i)?;
             let l = &self.doc.layers[i];
@@ -1988,6 +2113,10 @@ impl Render for MemeView {
                 this.add_text();
                     cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &AddArrow, _window, cx| {
+                this.arm_arrow();
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &AddBubble, _window, cx| {
                 this.add_bubble();
                 cx.notify();
@@ -2013,9 +2142,10 @@ impl Render for MemeView {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &CancelPending, _window, cx| {
-                if this.pending_text_place || this.pending_bubble_place {
+                if this.pending_text_place || this.pending_bubble_place || this.pending_arrow_place {
                     this.pending_text_place = false;
                     this.pending_bubble_place = false;
+                    this.pending_arrow_place = false;
                     this.status = Some("placement cancelled".into());
                     cx.notify();
                 }
@@ -2078,6 +2208,11 @@ impl Render for MemeView {
                         }
                         if this.pending_bubble_place {
                             this.place_bubble_at(dx, dy);
+                            cx.notify();
+                            return;
+                        }
+                        if this.pending_arrow_place {
+                            this.place_arrow_at(dx, dy);
                             cx.notify();
                             return;
                         }
@@ -2179,6 +2314,17 @@ impl Render for MemeView {
                                 return;
                             }
                         }
+                        // Selected arrow: grab an endpoint to re-aim it.
+                        if let Some(i) = this.selected {
+                            if this.arrow_endpoint_grab(dx, dy).is_some_and(|ep| {
+                                this.snapshot();
+                                this.arrow_drag = Some((i, ep));
+                                true
+                            }) {
+                                cx.notify();
+                                return;
+                            }
+                        }
                         if new_sel != this.selected {
                             this.selected = new_sel;
                             this.edit_mode = false; // selection change ends editing
@@ -2239,20 +2385,16 @@ impl Render for MemeView {
                         let bucket = if this.resize_drag.is_some() {
                             2
                         } else if !this.edit_mode {
-                            match this.caption_handles() {
-                                Some(hs) => {
-                                    let wx = ev.position.x / px(1.0);
-                                    let wy = ev.position.y / px(1.0);
-                                    if hs
-                                        .iter()
-                                        .any(|(hx, hy)| (wx - hx).hypot(wy - hy) <= 9.0)
-                                    {
-                                        1
-                                    } else {
-                                        0
-                                    }
-                                }
-                                None => 0,
+                            let wx = ev.position.x / px(1.0);
+                            let wy = ev.position.y / px(1.0);
+                            let on_caption = this
+                                .caption_handles()
+                                .is_some_and(|hs| hs.iter().any(|(hx, hy)| (wx - hx).hypot(wy - hy) <= 9.0));
+                            let (adx, ady) = this.to_doc(wx, wy);
+                            if on_caption || this.arrow_endpoint_grab(adx, ady).is_some() {
+                                1
+                            } else {
+                                0
                             }
                         } else {
                             0
@@ -2260,6 +2402,31 @@ impl Render for MemeView {
                         if bucket != this.cursor_bucket {
                             this.cursor_bucket = bucket;
                             cx.notify();
+                        }
+                        if let Some((layer, ep)) = this.arrow_drag {
+                            let (dx, dy) =
+                                this.to_doc(ev.position.x / px(1.0), ev.position.y / px(1.0));
+                            let (sc, tx, ty) = this
+                                .doc
+                                .layers
+                                .get(layer)
+                                .map(|l| (l.transform.scale.max(0.01), l.transform.x, l.transform.y))
+                                .unwrap_or((1.0, 0.0, 0.0));
+                            let (lx, ly) = ((dx - tx) / sc, (dy - ty) / sc);
+                            if let Some(LayerKind::Arrow { x1, y1, x2, y2, .. }) =
+                                this.doc.layers.get_mut(layer).map(|l| &mut l.kind)
+                            {
+                                if ep == 0 {
+                                    *x1 = lx;
+                                    *y1 = ly;
+                                } else {
+                                    *x2 = lx;
+                                    *y2 = ly;
+                                }
+                                this.invalidate();
+                            }
+                            cx.notify();
+                            return;
                         }
                         if let Some((sx, sy, sp)) = this.pan_drag {
                             this.pan = (
@@ -2420,6 +2587,7 @@ impl Render for MemeView {
                         this.drag = None;
                         this.pan_drag = None;
                         this.resize_drag = None;
+                        this.arrow_drag = None;
                     }))
                     // Wayland/X11 file drops (gpui turns them into a drag
                     // session carrying ExternalPaths).
@@ -2572,6 +2740,24 @@ impl Render for MemeView {
                                         (x0 + w, y0),
                                         (x0, y0 + h),
                                         (x0 + w, y0 + h),
+                                    ] {
+                                        window.paint_quad(fill(
+                                            Bounds {
+                                                origin: point(hx - hs / 2.0, hy - hs / 2.0),
+                                                size: size(hs, hs),
+                                            },
+                                            c,
+                                        ));
+                                    }
+                                }
+                                // Arrow endpoints: same 9px squares.
+                                if let Some([(ax1, ay1), (ax2, ay2)]) = arrow_pts {
+                                    let k = disp;
+                                    let hs = px(9.0);
+                                    let c = rgb(accent);
+                                    for (hx, hy) in [
+                                        (origin.x + px(ax1 * k), origin.y + px(ay1 * k)),
+                                        (origin.x + px(ax2 * k), origin.y + px(ay2 * k)),
                                     ] {
                                         window.paint_quad(fill(
                                             Bounds {
@@ -3035,6 +3221,101 @@ impl MemeView {
                 .text_color(rgb(th.dim))
                 .child("PROPERTIES"),
         );
+        // Arrow-specific rows: shape, shaft width, color (picker).
+        if let Some(i) = self.selected {
+            if let Some(l) = self.doc.layers.get(i) {
+                if let LayerKind::Arrow { kind, width, rgba, .. } = &l.kind {
+                    panel = panel.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py_0p5()
+                            .child(pl(&th, "shape"))
+                            .child(
+                                div()
+                                    .id("prop-ak")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("< >")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.cycle_arrow_kind();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(pvw(
+                                &th,
+                                70.0,
+                                match kind {
+                                    chonk_core::ArrowKind::Straight => "straight",
+                                    chonk_core::ArrowKind::Curved => "curved",
+                                },
+                            )),
+                    );
+                    panel = panel.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py_0p5()
+                            .child(pl(&th, "width"))
+                            .child(
+                                div()
+                                    .id("prop-aw-d")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child("<")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.adjust_arrow_width(-1);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(pvw(&th, 70.0, format!("{width:.0}")))
+                            .child(
+                                div()
+                                    .id("prop-aw-i")
+                                    .cursor_pointer()
+                                    .text_color(rgb(th.accent))
+                                    .text_size(px(11.0))
+                                    .child(">")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.adjust_arrow_width(1);
+                                        cx.notify();
+                                    })),
+                            ),
+                    );
+                    panel = panel.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py_0p5()
+                            .child(pl(&th, "color"))
+                            .child(
+                                pvw(
+                                    &th,
+                                    70.0,
+                                    format!("#{:02x}{:02x}{:02x}", rgba.0, rgba.1, rgba.2),
+                                )
+                                .id("pick-afill")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    this.open_picker(PickerKind::Fill);
+                                    cx.notify();
+                                })),
+                            ),
+                    );
+                }
+            }
+        }
         match self.selected {
             None => {
                 panel = panel.child(
@@ -3605,11 +3886,17 @@ impl MemeView {
         };
         let Some(i) = self.selected else { return };
         self.snapshot();
-        if let Some(chonk_core::LayerKind::Text { style, .. } | chonk_core::LayerKind::Bubble { style, .. }) =
-            self.doc.layers.get_mut(i).map(|l| &mut l.kind)
-        {
-            style.fill = c;
-            self.invalidate();
+        match self.doc.layers.get_mut(i).map(|l| &mut l.kind) {
+            Some(chonk_core::LayerKind::Text { style, .. } | chonk_core::LayerKind::Bubble { style, .. }) => {
+                style.fill = c;
+                self.invalidate();
+            }
+            Some(chonk_core::LayerKind::Arrow { rgba, .. }) => {
+                let c8 = c.to_color_u8();
+                *rgba = (c8.red(), c8.green(), c8.blue(), c8.alpha());
+                self.invalidate();
+            }
+            _ => {}
         }
     }
 
@@ -4342,7 +4629,7 @@ impl MemeView {
                     | chonk_core::LayerKind::Bubble { .. } => chonk_core::SlotKind::Text,
                     chonk_core::LayerKind::Image { .. }
                     | chonk_core::LayerKind::AnimatedImage { .. } => chonk_core::SlotKind::Image,
-                    chonk_core::LayerKind::Svg { .. } => return,
+                    chonk_core::LayerKind::Svg { .. } | chonk_core::LayerKind::Arrow { .. } => return,
                 };
                 let mut n = 1;
                 let name = loop {
@@ -4459,6 +4746,7 @@ fn main() {
             KeyBinding::new("t", AddText, Some(CHONK_CTX)),
             // Speech bubble: arms click-to-place, like T for captions.
             KeyBinding::new("b", AddBubble, Some(CHONK_CTX)),
+            KeyBinding::new("v", AddArrow, Some(CHONK_CTX)),
             KeyBinding::new("delete", DeleteLayer, Some(CHONK_CTX)),
             KeyBinding::new("backspace", DeleteLayer, Some(CHONK_CTX)),
             KeyBinding::new("up", NudgeUp, Some(CHONK_CTX)),

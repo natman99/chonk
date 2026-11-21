@@ -35,6 +35,7 @@ GIF exports animate when the document contains an animated layer.
 | Toggle quote-card mode | `Q` |
 | Add caption | `T` then **click where you want it** (`Esc` cancels) |
 | Add speech bubble | `B` then click (`Esc` cancels); cycle speech/thought/shout in the properties panel |
+| Label something (arrow + caption) | `V` then click the thing; drag the endpoint squares to re-aim |
 | Copy / paste layer | `Ctrl+C` / `Ctrl+V` (in-app clipboard) |
 | Paste files/image/text | `Ctrl+V` with empty in-app clipboard |
 | Edit selected caption | `Enter` (inserts line breaks while editing; finish with `Esc` or click away) |
@@ -107,6 +108,8 @@ coalesce into one undo step):
   the nearest match to the current one); stroke also gets a width stepper.
 - **align** — left / center / right. **shadow** — on/off.
 - **bubble** — cycle speech / thought / shout shape.
+- **shape / width / color** — arrows: straight vs curved bow, shaft
+  width, and stroke color (opens the swatch picker).
 - **scale** / **rot** — layer transform steppers.
 - **blend** — the same 16 modes as `,`/`.`, but clickable.
 

@@ -772,3 +772,35 @@ fn image_slot_fill_adopts_aspect() {
     assert_eq!(back.layers[0].transform.scale_y, Some(3.0));
     assert_eq!(back.layers[0].slot_box, Some((900.0, 700.0)));
 }
+
+#[test]
+fn arrow_render_and_roundtrip() {
+    use chonk_core::{ArrowKind, arrow};
+    let mut doc = Document::new(800, 600);
+    doc.add_arrow(ArrowKind::Straight, (50.0, 50.0), (400.0, 300.0), 10.0, (220, 38, 38, 255));
+    doc.add_arrow(ArrowKind::Curved, (600.0, 100.0), (200.0, 500.0), 14.0, (245, 245, 245, 255));
+    let mut r = chonk_core::Renderer::new();
+    let out = r.composite(&doc);
+    // Head tip pixel (400,300) is stroked red on the straight arrow.
+    let c = out.pixel(400, 300).expect("pixel");
+    assert!(c.red() > 150 && c.green() < 90, "head tip is red: {c:?}");
+    // Offset contract mirrors bounds.
+    let (minx, miny, w, h) = arrow::arrow_bounds(ArrowKind::Straight, 50.0, 50.0, 400.0, 300.0, 10.0);
+    let off = arrow::arrow_offset(ArrowKind::Straight, 50.0, 50.0, 400.0, 300.0, 10.0);
+    assert!((off.0 - minx).abs() < 0.01 && (off.1 - miny).abs() < 0.01);
+    assert!(w > 350.0 && h > 250.0);
+    // .chonk roundtrip.
+    let path = std::env::temp_dir().join("chonk-arrow-test.chonk");
+    chonk_core::save::save_chonk(&doc, &path).unwrap();
+    let back = chonk_core::save::load_chonk(&path).unwrap();
+    assert_eq!(back.layers.len(), 2);
+    if let LayerKind::Arrow { kind, x2, width, rgba, .. } = &back.layers[1].kind {
+        assert_eq!(*kind, ArrowKind::Curved);
+        assert!((*x2 - 200.0).abs() < 0.01);
+        assert!((*width - 14.0).abs() < 0.01);
+        assert_eq!(*rgba, (245, 245, 245, 255));
+    } else {
+        panic!("arrow lost");
+    }
+    std::fs::remove_file(&path).ok();
+}

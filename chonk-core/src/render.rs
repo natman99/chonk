@@ -13,6 +13,7 @@ pub struct Renderer {
     /// Rendered bubbles keyed on every bubble parameter (same idea as the
     /// text cache; bubbles only re-rasterize when text/box/tail changes).
     bubble_cache: std::collections::HashMap<String, std::sync::Arc<sk::Pixmap>>,
+    arrow_cache: std::collections::HashMap<String, std::sync::Arc<sk::Pixmap>>,
 }
 
 impl Default for Renderer {
@@ -23,7 +24,7 @@ impl Default for Renderer {
 
 impl Renderer {
     pub fn new() -> Self {
-        Self { text: TextEngine::new(), bg_cache: std::collections::HashMap::new(), bubble_cache: std::collections::HashMap::new() }
+        Self { text: TextEngine::new(), bg_cache: std::collections::HashMap::new(), bubble_cache: std::collections::HashMap::new(), arrow_cache: std::collections::HashMap::new() }
     }
 
     pub fn composite(&mut self, doc: &Document) -> sk::Pixmap {
@@ -247,6 +248,25 @@ impl Renderer {
                     // The pixmap origin is offset from the box origin when
                     // the tail sticks out; bake that into the blit position.
                     let off = crate::bubble::bubble_offset(*kind, *w, *h, *tail);
+                    let t = crate::Transform {
+                        x: layer.transform.x + off.0,
+                        y: layer.transform.y + off.1,
+                        ..layer.transform.clone()
+                    };
+                    blit(canvas, &pm, &t, layer.opacity, layer.blend, scale);
+                }
+                LayerKind::Arrow { kind, x1, y1, x2, y2, width, rgba } => {
+                    let key = format!("{kind:?}{x1}x{y1}->{x2}x{y2}w{width}{rgba:?}");
+                    let pm = self.arrow_cache.get(&key).cloned().unwrap_or_else(|| {
+                        std::sync::Arc::new(
+                            crate::arrow::render_arrow(*kind, *x1, *y1, *x2, *y2, *width, *rgba)
+                                .unwrap_or_else(|| sk::Pixmap::new(1, 1).expect("1x1 pixmap")),
+                        )
+                    });
+                    if self.arrow_cache.len() > 64 {
+                        self.arrow_cache.clear();
+                    }
+                    let off = crate::arrow::arrow_offset(*kind, *x1, *y1, *x2, *y2, *width);
                     let t = crate::Transform {
                         x: layer.transform.x + off.0,
                         y: layer.transform.y + off.1,

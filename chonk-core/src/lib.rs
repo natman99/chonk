@@ -3,6 +3,8 @@
 //! No GUI dependency: documents are composited to `tiny_skia::Pixmap`s, which
 //! any front-end (GPUI window, CLI, clipboard) can consume.
 
+pub mod arrow;
+pub use arrow::{ArrowKind, arrow_bounds, arrow_offset, render_arrow};
 pub mod bubble;
 pub mod codecs;
 pub mod document;

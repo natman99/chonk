@@ -123,6 +123,17 @@ pub enum LayerKind {
         h: f32,
         tail: (f32, f32),
     },
+    /// Meme arrow: vector stroke + solid head. Points are layer-local;
+    /// (x1,y1) tail, (x2,y2) head tip. rgba is the stroke color.
+    Arrow {
+        kind: crate::arrow::ArrowKind,
+        x1: f32,
+        y1: f32,
+        x2: f32,
+        y2: f32,
+        width: f32,
+        rgba: (u8, u8, u8, u8),
+    },
 }
 
 /// Porter-Duff separable blend modes for layer compositing.
@@ -327,6 +338,18 @@ impl Document {
         tail: (f32, f32),
     ) -> &mut Layer {
         self.add_layer(LayerKind::Bubble { text: text.into(), style, kind, w, h, tail })
+    }
+
+    /// Add a meme arrow (tail -> head tip, layer-local coords).
+    pub fn add_arrow(
+        &mut self,
+        kind: crate::arrow::ArrowKind,
+        (x1, y1): (f32, f32),
+        (x2, y2): (f32, f32),
+        width: f32,
+        rgba: (u8, u8, u8, u8),
+    ) -> &mut Layer {
+        self.add_layer(LayerKind::Arrow { kind, x1, y1, x2, y2, width, rgba })
     }
 
     /// Resize the canvas, clamping every layer back into bounds.

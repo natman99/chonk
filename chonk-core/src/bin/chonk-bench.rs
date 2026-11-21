@@ -168,7 +168,7 @@ fn main() {
                 nl.transform = l.transform;
                 nl.opacity = l.opacity;
             }
-            LayerKind::Bubble { .. } => {}
+            LayerKind::Bubble { .. } | chonk_core::LayerKind::Arrow { .. } => {}
         }
     }
     timed("cached composite 1920x1080 (blit only)", 60, || {
