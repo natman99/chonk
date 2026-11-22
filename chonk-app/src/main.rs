@@ -278,6 +278,12 @@ struct MemeView {
     /// all rasterization happens on the render worker.
     renderer: Renderer,
     composited: Option<Arc<RenderImage>>,
+    /// The canvas image whose tile currently lives in gpui's sprite
+    /// atlas. gpui never evicts image tiles on its own (only the
+    /// explicit drop_image does), so every new composited frame must
+    /// drop its predecessor or VRAM climbs ~4.7MB/frame and the atlas
+    /// reallocates (black frames) until allocation fails.
+    atlas_keep: Option<Arc<RenderImage>>,
     /// Last composited pixmap (palette extraction source).
     last_pixmap: Option<Arc<sk::Pixmap>>,
     /// Extracted palette swatches (click = recolor selected caption).
@@ -650,6 +656,7 @@ impl MemeView {
             doc: Self::meme_doc(),
             renderer: Renderer::new(),
             composited: None,
+            atlas_keep: None,
             last_pixmap: None,
             palette: Vec::new(),
             layer_clip: None,
@@ -1885,6 +1892,15 @@ impl EntityInputHandler for MemeView {
 
 impl Render for MemeView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Retire the previous canvas texture from the sprite atlas the
+        // moment a newer composite replaces it.
+        let new_id = self.composited.as_ref().map(|c| c.id);
+        if self.atlas_keep.as_ref().map(|k| k.id) != new_id {
+            if let Some(old) = self.atlas_keep.take() {
+                _window.drop_image(old).ok();
+            }
+            self.atlas_keep = self.composited.clone();
+        }
         // Window focus loss swallows the eventual mouse-up: drop every
         // in-flight drag so refocusing never resumes a stale gesture.
         if !_window.is_window_active()
