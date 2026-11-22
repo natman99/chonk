@@ -2725,7 +2725,15 @@ impl Render for MemeView {
                                     .map(|l| (l.transform.scale.max(0.01), l.transform.sy().max(0.01)))
                                     .unwrap_or((1.0, 1.0));
                                 let (w, h) = (w0 * scale, h0 * scaley);
-                                let (mut nx, mut ny) = (oldx, oldy);
+                                // The mouse delta was already applied to the
+                                // transform above; snap and clamp from there
+                                // (oldx/oldy is the PRE-delta position).
+                                let (mut nx, mut ny) = this
+                                    .doc
+                                    .layers
+                                    .get(layer)
+                                    .map(|l| (l.transform.x, l.transform.y))
+                                    .unwrap_or((oldx, oldy));
                                 // Snap the layer's left/center/right (and
                                 // top/middle/bottom) to the nearest target
                                 // within 6 window px. Alt held = free move.
