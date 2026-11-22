@@ -376,6 +376,12 @@ struct MemeView {
     /// starts: canvas edges/centers + every other visible layer's edges
     /// and centers. Recomputed per drag, not per mouse-move.
     drag_targets: (Vec<f32>, Vec<f32>),
+    /// Free (unsnapped) layer position during a drag, in doc coords.
+    /// The mouse delta accumulates into THIS, never into the snapped
+    /// transform — otherwise a snapped layer sits on the target, every
+    /// frame's small delta re-snaps to zero, and normal-speed mouse
+    /// motion can never escape the snap.
+    drag_free: (f32, f32),
     /// Guide lines active during the current drag (0 = vertical at x,
     /// 1 = horizontal at y; doc coords).
     snap_guides: Vec<(u8, f32)>,
@@ -701,6 +707,7 @@ impl MemeView {
             redo_stack: Vec::new(),
             drag_snapshotted: false,
             drag_targets: (Vec::new(), Vec::new()),
+            drag_free: (0.0, 0.0),
             snap_guides: Vec::new(),
             last_snap_tag: None,
             focus_handle: cx.focus_handle(),
@@ -2510,6 +2517,12 @@ impl Render for MemeView {
                         }
                         if let Some(layer) = this.selected {
                             this.drag_targets = snap_targets(&this.doc, &mut this.renderer, layer);
+                            this.drag_free = this
+                                .doc
+                                .layers
+                                .get(layer)
+                                .map(|l| (l.transform.x, l.transform.y))
+                                .unwrap_or((0.0, 0.0));
                             this.drag = Some((layer, ev.position.x / px(1.0), ev.position.y / px(1.0)));
                             this.drag_snapshotted = false;
                         } else {
@@ -2722,13 +2735,16 @@ impl Render for MemeView {
                             let mut rect = (0.0, 0.0, 0.0, 0.0);
                             let mut oldx = 0.0;
                             let mut oldy = 0.0;
+                            let s = 1.0 / this.view_disp.max(0.001);
                             if let Some(l) = this.doc.layers.get_mut(layer) {
-                                let s = 1.0 / this.view_disp.max(0.001);
                                 oldx = l.transform.x;
                                 oldy = l.transform.y;
-                                l.transform.x += (ev.position.x / px(1.0) - lx) * s;
-                                l.transform.y += (ev.position.y / px(1.0) - ly) * s;
                             }
+                            // Accumulate into the free position; the
+                            // transform is derived from it below (free +
+                            // snap + clamp), so snap never eats motion.
+                            this.drag_free.0 += (ev.position.x / px(1.0) - lx) * s;
+                            this.drag_free.1 += (ev.position.y / px(1.0) - ly) * s;
                             // Clamp into the canvas, then dirty the union of
                             // old+new layer bbox; the composite waits for
                             // render().
@@ -2741,15 +2757,7 @@ impl Render for MemeView {
                                     .map(|l| (l.transform.scale.max(0.01), l.transform.sy().max(0.01)))
                                     .unwrap_or((1.0, 1.0));
                                 let (w, h) = (w0 * scale, h0 * scaley);
-                                // The mouse delta was already applied to the
-                                // transform above; snap and clamp from there
-                                // (oldx/oldy is the PRE-delta position).
-                                let (mut nx, mut ny) = this
-                                    .doc
-                                    .layers
-                                    .get(layer)
-                                    .map(|l| (l.transform.x, l.transform.y))
-                                    .unwrap_or((oldx, oldy));
+                                let (mut nx, mut ny) = this.drag_free;
                                 // Snap the layer's left/center/right (and
                                 // top/middle/bottom) to the nearest target
                                 // within 6 window px. Alt held = free move.
