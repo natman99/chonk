@@ -26,11 +26,26 @@ pub struct RenderedBubble {
 /// (the tail can stick out past the box). Must mirror render_bubble's
 /// padding math exactly.
 pub fn bubble_offset(_kind: BubbleKind, w: f32, h: f32, tail: (f32, f32)) -> (f32, f32) {
+    let (minx, miny, _, _) = bubble_sprite_rect(w, h, tail);
+    (minx, miny)
+}
+
+/// The bubble's painted extent in BOX coordinates: (minx, miny, w, h).
+/// The box plus the tail overhang and the stroke pad — i.e. exactly the
+/// pixmap `render_bubble` allocates. Anything that computes a dirty region
+/// for a moving bubble must use this: the tail usually sticks out past the
+/// box (aim_bubble points it at a face), and a box-only rect leaves the
+/// vacated tail painted on the canvas (drag "smearing").
+pub fn bubble_sprite_rect(w: f32, h: f32, tail: (f32, f32)) -> (f32, f32, f32, f32) {
     let w = w.max(20.0);
     let h = h.max(20.0);
     let stroke_w = (w.min(h) * 0.03).clamp(2.0, 10.0);
     let pad = stroke_w + 1.0;
-    (tail.0.min(0.0) - pad, tail.1.min(0.0) - pad)
+    let minx = tail.0.min(0.0) - pad;
+    let miny = tail.1.min(0.0) - pad;
+    let maxx = w.max(tail.0) + pad;
+    let maxy = h.max(tail.1) + pad + stroke_w;
+    (minx, miny, maxx - minx, maxy - miny)
 }
 
 /// Shared between render_bubble and the UI (caret placement): the inner
@@ -85,13 +100,10 @@ pub fn render_bubble(
     let w = w.max(20.0);
     let h = h.max(20.0);
     let stroke_w = (w.min(h) * 0.03).clamp(2.0, 10.0);
-    let pad = stroke_w + 1.0;
 
     // Tail extent widens the pixmap; keep the box at a known offset.
-    let minx = (tail.0.min(0.0)) - pad;
-    let miny = (tail.1.min(0.0)) - pad;
-    let maxx = w.max(tail.0) + pad;
-    let maxy = h.max(tail.1) + pad + stroke_w;
+    let (minx, miny, sw, sh) = bubble_sprite_rect(w, h, tail);
+    let (maxx, maxy) = (minx + sw, miny + sh);
     let pw = maxx.ceil().max(1.0) as u32;
     let ph = maxy.ceil().max(1.0) as u32;
     let mut pm = sk::Pixmap::new(pw, ph)?;

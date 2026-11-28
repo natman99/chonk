@@ -978,3 +978,64 @@ fn no_faces_on_flat_or_structured_non_faces() {
     assert!(chonk_core::face::detect_faces(&board, 640).is_empty(), "checkerboard must yield nothing");
 }
 
+#[test]
+fn dirty_region_patch_covers_bubble_tail_overhang() {
+    // Drag smearing: the worker patches the previous canvas over the dirty
+    // rect. A bubble's tail usually hangs OUTSIDE its box (aim_bubble points
+    // it at a face), so a box-only rect leaves the vacated tail painted.
+    use chonk_core::bubble::{BubbleKind, bubble_sprite_rect};
+    let mut doc = Document::new(800, 600);
+    doc.background = Background::Solid(sk::Color::from_rgba8(20, 20, 20, 255));
+    let style = TextStyle {
+        font_family: "Noto Sans".into(),
+        font_size: 40.0,
+        fill: sk::Color::from_rgba8(0, 0, 0, 255),
+        ..TextStyle::default()
+    };
+    doc.add_bubble("hi", style, BubbleKind::Speech, 200.0, 120.0, (300.0, 350.0));
+    let bl = doc.layers.len() - 1;
+    doc.layers[bl].transform.x = 100.0;
+    doc.layers[bl].transform.y = 80.0;
+
+    let mut r = Renderer::new();
+    let base = r.composite_at(&doc, 0);
+    let is_bubble = |pm: &sk::Pixmap, x: u32, y: u32| -> bool {
+        let p = pm.pixels()[(y as usize) * pm.width() as usize + x as usize];
+        p.red() > 200 && p.green() > 200 && p.blue() > 200
+    };
+    // A painted pixel OUTSIDE the box (box = 100..300 x 80..200) can only be
+    // the tail: find one to probe with.
+    let probe = (300u32..420)
+        .flat_map(|x| (210u32..440).map(move |y| (x, y)))
+        .find(|(x, y)| is_bubble(&base, *x, *y))
+        .expect("tail should be painted outside the box before the move");
+
+    // Move the bubble right; the tail sweeps through (400,430).
+    doc.layers[bl].transform.x = 400.0;
+    let sprite = |x: f32, y: f32| {
+        let (mx, my, mw, mh) = bubble_sprite_rect(200.0, 120.0, (300.0, 350.0));
+        (x + mx, y + my, x + mx + mw, y + my + mh)
+    };
+    let patch = |r: &mut Renderer, base: &sk::Pixmap, rect: (f32, f32, f32, f32)| -> sk::Pixmap {
+        let x0 = rect.0.max(0.0) as u32;
+        let y0 = rect.1.max(0.0) as u32;
+        let w = (rect.2.max(x0 as f32 + 1.0)) as u32 - x0;
+        let h = (rect.3.max(y0 as f32 + 1.0)) as u32 - y0;
+        let mut c = base.clone();
+        let region = r.render_region_at(&doc, x0, y0, w, h, 0);
+        Renderer::overlay_region(&mut c, &region, x0, y0);
+        c
+    };
+
+    // Box-only rect (the bug): the vacated tail survives.
+    let box_only = patch(&mut r, &base, (100.0, 80.0, 400.0 + 200.0, 80.0 + 120.0));
+    assert!(is_bubble(&box_only, probe.0, probe.1), "box-only rect must reproduce the smear (guards the fix's premise)");
+
+    // Sprite rect at both positions (the fix): clean.
+    let a = sprite(100.0, 80.0);
+    let b = sprite(400.0, 80.0);
+    let union = (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3));
+    let fixed = patch(&mut r, &base, union);
+    assert!(!is_bubble(&fixed, probe.0, probe.1), "vacated tail must be background after a sprite-rect patch");
+    assert!((300u32..720).flat_map(|x| (210u32..440).map(move |y| (x, y))).any(|(x, y)| is_bubble(&fixed, x, y)), "the tail must still be painted at its NEW position");
+}

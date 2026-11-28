@@ -1635,6 +1635,64 @@ impl MemeView {
         ))
     }
 
+    /// The rect a layer actually PAINTS at document position (x, y),
+    /// including overhang that lives outside its box: a bubble's tail
+    /// (aim_bubble points it well past the box) and an arrow's curve and
+    /// stroke caps. Move-type invalidation must use this — a box-only rect
+    /// leaves the vacated overhang painted on the canvas (drag smearing).
+    fn layer_paint_rect(&mut self, i: usize, x: f32, y: f32) -> Option<(f32, f32, f32, f32)> {
+        let l = self.doc.layers.get(i)?;
+        let (sx, sy) = (l.transform.scale.max(0.01), l.transform.sy().max(0.01));
+        let (lx0, ly0, lx1, ly1) = match &l.kind {
+            LayerKind::Bubble { w, h, tail, .. } => {
+                let (mx, my, mw, mh) = chonk_core::bubble::bubble_sprite_rect(*w, *h, *tail);
+                (mx, my, mx + mw, my + mh)
+            }
+            LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, width, .. } => {
+                let (mx, my, mw, mh) =
+                    chonk_core::arrow::arrow_bounds(*kind, *x1, *y1, *x2, *y2, *ctrl, *width);
+                (mx, my, mx + mw, my + mh)
+            }
+            LayerKind::Text { style, .. } => {
+                let (w0, h0) = layer_size_of(&self.doc, &mut self.renderer, i)?;
+                // Stroke and shadow bleed past the layout box.
+                let mut pad = 2.0;
+                if let Some((_, sw)) = style.stroke {
+                    pad += sw;
+                }
+                if let Some(sh) = &style.shadow {
+                    pad += sh.blur + sh.dx.abs().max(sh.dy.abs());
+                }
+                (-pad, -pad, w0 + pad, h0 + pad)
+            }
+            _ => {
+                let (w0, h0) = layer_size_of(&self.doc, &mut self.renderer, i)?;
+                (-2.0, -2.0, w0 + 2.0, h0 + 2.0)
+            }
+        };
+        let (rx0, ry0, rx1, ry1) = (x + lx0 * sx, y + ly0 * sy, x + lx1 * sx, y + ly1 * sy);
+        if l.transform.rotation_deg == 0.0 {
+            return Some((rx0, ry0, rx1, ry1));
+        }
+        // Rotation is about the layer origin: rotate the corners, take the bbox.
+        let rad = l.transform.rotation_deg.to_radians();
+        let (cs, sn) = (rad.cos(), rad.sin());
+        let (mut mnx, mut mny, mut mxx, mut mxy) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for (cx, cy) in [
+            (lx0 * sx, ly0 * sy),
+            (lx1 * sx, ly0 * sy),
+            (lx0 * sx, ly1 * sy),
+            (lx1 * sx, ly1 * sy),
+        ] {
+            let (px, py) = (x + cx * cs - cy * sn, y + cx * sn + cy * cs);
+            mnx = mnx.min(px);
+            mny = mny.min(py);
+            mxx = mxx.max(px);
+            mxy = mxy.max(py);
+        }
+        Some((mnx, mny, mxx, mxy))
+    }
+
     /// Invalidate the union of a layer's old and new rects (text edits:
     /// only the caption's neighborhood needs recompositing, not the whole
     /// canvas — the big win at large font sizes).
@@ -3050,15 +3108,15 @@ impl Render for MemeView {
                                     l.transform.x = nx;
                                     l.transform.y = ny;
                                 }
-                                let (newx, newy) = (nx, ny);
-                                let (w, h) = (w0 * scale, h0 * scaley);
-                                rect = (
-                                    oldx.min(newx) - 2.0,
-                                    oldy.min(newy) - 2.0,
-                                    oldx.max(newx) + w + 2.0,
-                                    oldy.max(newy) + h + 2.0,
-                                );
-                                region_ok = true;
+                                // PAINTED rects (tail/curve overhang included)
+                                // at both positions: a box-only rect leaves
+                                // the vacated overhang on the canvas.
+                                let old_r = this.layer_paint_rect(layer, oldx, oldy);
+                                let new_r = this.layer_paint_rect(layer, nx, ny);
+                                if let (Some(a), Some(b)) = (old_r, new_r) {
+                                    rect = (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3));
+                                    region_ok = true;
+                                }
                             }
                             if region_ok {
                                 this.invalidate_region(rect.0, rect.1, rect.2, rect.3);
@@ -3666,6 +3724,11 @@ impl MemeView {
                         .text_color(rgb(th.danger))
                         .child("✕")
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            // The row div has its own on_click (select row i).
+                            // Letting this click bubble there re-selects the
+                            // index that was just removed — the stale-index
+                            // backtrace. Stop the bubble instead.
+                            cx.stop_propagation();
                             if i < this.doc.layers.len() {
                                 this.snapshot();
                                 this.doc.layers.remove(i);

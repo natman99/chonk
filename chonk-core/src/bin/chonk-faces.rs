@@ -30,6 +30,28 @@ fn main() -> ExitCode {
         println!("cascade: {nf} features, {ns} stages, trees/stage = {trees:?}");
         return ExitCode::SUCCESS;
     }
+    if let Some(spec) = args.iter().find_map(|a| a.strip_prefix("--eyes=")) {
+        // Eye-cascade diagnostic: --eyes=x,y,w,h[,maxsize[,stride]]
+        let nums: Vec<i32> = spec.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+        if nums.len() < 4 {
+            eprintln!("--eyes=x,y,w,h[,maxsize[,stride]]");
+            return ExitCode::FAILURE;
+        }
+        let maxsize = nums.get(4).copied().unwrap_or(200);
+        let stride = nums.get(5).copied().unwrap_or(4);
+        let hits = chonk_core::face::eye_candidates(
+            &img,
+            (nums[0], nums[1], nums[2], nums[3]),
+            20,
+            maxsize,
+            stride,
+        );
+        println!("{} eye candidate(s)", hits.len());
+        for (x, y, w, s) in hits.iter().take(20) {
+            println!("  x={x} y={y} w={w} score={s:.2}");
+        }
+        return ExitCode::SUCCESS;
+    }
     if let Some(spec) = args.iter().find_map(|a| a.strip_prefix("--probe=")) {
         let nums: Vec<i32> = spec.split(',').filter_map(|v| v.trim().parse().ok()).collect();
         if nums.len() != 3 {

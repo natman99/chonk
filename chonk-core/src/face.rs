@@ -469,13 +469,13 @@ pub fn detect_faces_with(img: &image::DynamicImage, max_dim: u32, p: &Params) ->
 
     // Downscale for speed; faces in memes are large.
     let down = (max_dim.max(64) as f32 / (iw.max(ih) as f32)).min(1.0);
-    let gray = img.to_luma8();
+    let full = img.to_luma8();
     let gray = if down < 1.0 {
         let w = ((iw as f32 * down).round() as u32).max((BASE * 2.0) as u32);
         let h = ((ih as f32 * down).round() as u32).max((BASE * 2.0) as u32);
-        imageops::resize(&gray, w, h, imageops::FilterType::Triangle)
+        imageops::resize(&full, w, h, imageops::FilterType::Triangle)
     } else {
-        gray
+        full.clone()
     };
     let (fw, fh) = (gray.width() as i32, gray.height() as i32);
     let gray = pad_gray(&gray);
@@ -504,27 +504,58 @@ pub fn detect_faces_with(img: &image::DynamicImage, max_dim: u32, p: &Params) ->
 
     if p.verify_eyes {
         let eyes = eye_cascade();
+        // OpenCV's face+eye recipe verifies eyes in the ORIGINAL image,
+        // cropped to the face rect. Verifying on the preview downscale
+        // fails twice over: the eye cascade's features need detail the
+        // downscale throws away, and the face boxes here are in original
+        // pixels, so on a downscaled scan the ROI is off-scale (or empty).
         faces.retain(|f| {
-            // The eye cascade's window is 20px, so eyes in a small face
-            // are below its resolution: verification only applies to
-            // faces big enough for it (~4x the window). Below that,
-            // trust the face cascade alone.
+            // Below ~4 eye windows the cascade can't resolve the eyes at
+            // native resolution either: trust the face cascade alone.
             if f.w < EYE_VERIFY_MIN {
                 return true;
             }
-            // Eyes live in the upper-middle of the face box; scan there,
-            // at eye-sized windows.
-            let roi = (
-                f.x.max(0.0) as i32,
-                f.y.max(0.0) as i32,
-                (f.x + f.w).min(fw as f32) as i32,
-                (f.y + f.h * 0.8).min(fh as f32) as i32,
-            );
+            let pad_px = (f.w * 0.1).max(4.0) as i32;
+            let x0 = (f.x as i32 - pad_px).max(0);
+            let y0 = (f.y as i32 - pad_px).max(0);
+            let x1 = (f.x as i32 + f.w as i32 + pad_px).min(iw as i32);
+            let y1 = (f.y as i32 + f.h as i32 + pad_px).min(ih as i32);
+            let (cw, ch) = (x1 - x0, y1 - y0);
+            if cw < (BASE * 2.0) as i32 || ch < (BASE * 2.0) as i32 {
+                return true;
+            }
+            let crop = imageops::crop_imm(&full, x0 as u32, y0 as u32, cw as u32, ch as u32).to_image();
+            let cp = pad_gray(&crop);
+            let csum = integral_image::<_, u32>(&cp);
+            let csq = squared_integral(&cp);
+            let cscan = Scan {
+                sum: &csum,
+                sq: &csq,
+                sq_w: (cp.width() as i32 + 1) as usize,
+                fw: cw,
+                fh: ch,
+            };
+            // Eyes live in the upper part of the face box.
+            let roi = (0, 0, cw, (ch as f32 * 0.8) as i32);
             let lo = BASE as i32;
-            let hi = (f.w * 0.45).max(lo as f32 + 1.0) as i32;
-            let stride = (f.w / 16.0).clamp(2.0, 6.0) as i32;
-            let ec = scan.candidates(eyes, roi, lo, hi, stride);
-            !group(&ec, 1).is_empty()
+            let hi = (cw as f32 * 0.45).max(lo as f32 + 1.0) as i32;
+            let stride = (cw as f32 / 64.0).clamp(4.0, 16.0) as i32;
+            let ec = cscan.candidates(eyes, roi, lo, hi, stride);
+            // min_neighbors 0: a lone passing window counts as a group —
+            // the face path's neighbor merging is for dedup, the wrong
+            // question here. Then: a frontal face shows TWO eyes, and
+            // requiring both is what rejects badge/crest false positives
+            // (one big eye-shaped blob is not a face). Small faces often
+            // only resolve one eye, so there the bar stays at one.
+            let groups = group(&ec, 0).len();
+            let need = if f.w >= TWO_EYE_MIN { 2 } else { 1 };
+            if std::env::var("CHONK_FACE_DEBUG").is_ok() {
+                eprintln!(
+                    "verify face x={} y={} w={} crop={cw}x{ch} eye_cands={} groups={groups} need={need}",
+                    f.x as i32, f.y as i32, f.w as i32, ec.len()
+                );
+            }
+            groups >= need
         });
     }
 
@@ -535,6 +566,33 @@ pub fn detect_faces_with(img: &image::DynamicImage, max_dim: u32, p: &Params) ->
 /// Below this face width the eye cascade can't resolve the eyes (its
 /// window is 20px), so eye verification is skipped.
 const EYE_VERIFY_MIN: f32 = 80.0;
+
+/// At or above this face width (image px) a face must show TWO eye
+/// groups; below it, one is enough (turned/small faces resolve one eye).
+const TWO_EYE_MIN: f32 = 150.0;
+
+/// Diagnostic: run the EYE cascade over `roi` (image coords) and return
+/// grouped candidates as (x, y, size, score). Used to tune the
+/// verification scan; not part of the detection API.
+pub fn eye_candidates(
+    img: &image::DynamicImage,
+    roi: (i32, i32, i32, i32),
+    min_size: i32,
+    max_size: i32,
+    stride: i32,
+) -> Vec<(i32, i32, i32, f32)> {
+    let gray = pad_gray(&img.to_luma8());
+    let sum = integral_image::<_, u32>(&gray);
+    let sq = squared_integral(&gray);
+    let sq_w = (gray.width() as i32 + 1) as usize;
+    let (fw, fh) = (img.width() as i32, img.height() as i32);
+    let scan = Scan { sum: &sum, sq: &sq, sq_w, fw, fh };
+    let cands = scan.candidates(eye_cascade(), roi, min_size, max_size, stride);
+    group(&cands, 1)
+        .into_iter()
+        .map(|(x, y, w, _n, score)| (x as i32, y as i32, w as i32, score))
+        .collect()
+}
 
 /// The integral images over the padded grayscale: the shared substrate
 /// every cascade scan reads.
