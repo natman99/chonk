@@ -781,6 +781,7 @@ dependencies = [
  "image",
  "image-webp",
  "imageproc",
+ "quick-xml",
  "resvg 0.49.0",
  "serde",
  "serde_json",

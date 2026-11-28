@@ -8,6 +8,7 @@ pub use arrow::{ArrowKind, arrow_bounds, arrow_offset, render_arrow};
 pub mod bubble;
 pub mod codecs;
 pub mod document;
+pub mod face;
 pub mod filters;
 pub mod fry;
 pub mod quote;

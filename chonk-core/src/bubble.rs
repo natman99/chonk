@@ -103,11 +103,11 @@ pub fn render_bubble(
         BubbleKind::Speech => {
             let r = (w.min(h) * 0.18).min(40.0);
             rounded_rect(&mut body, 0.0, 0.0, w, h, r);
-            // Triangle tail from the bottom edge toward the tail tip.
-            let bx = w * 0.30;
-            body.move_to(bx, h - r * 0.5);
+            // Triangle tail, base on the edge the tip exits through.
+            let (b1, b2) = tail_base(w, h, r, tail, w * 0.18);
+            body.move_to(b1.0, b1.1);
             body.line_to(tail.0, tail.1);
-            body.line_to(bx + w * 0.18, h - r * 0.5);
+            body.line_to(b2.0, b2.1);
             body.close();
         }
         BubbleKind::Thought => {
@@ -132,10 +132,10 @@ pub fn render_bubble(
             }
             body.close();
             // Sharp spike tail.
-            let bx = w * 0.32;
-            body.move_to(bx, h * 0.82);
+            let (b1, b2) = tail_base(w, h, 0.0, tail, w * 0.10);
+            body.move_to(b1.0, b1.1);
             body.line_to(tail.0, tail.1);
-            body.line_to(bx + w * 0.10, h * 0.86);
+            body.line_to(b2.0, b2.1);
             body.close();
         }
     }
@@ -229,4 +229,99 @@ fn ellipse(pb: &mut sk::PathBuilder, cx: f32, cy: f32, rx: f32, ry: f32) {
     pb.cubic_to(cx - rx, cy - ry * k, cx - rx * k, cy - ry, cx, cy - ry);
     pb.cubic_to(cx + rx * k, cy - ry, cx + rx, cy - ry * k, cx + rx, cy);
     pb.close();
+}
+
+/// The tail's triangular base: anchored on whichever box edge the tip
+/// exits through, inset slightly so it merges with the outline. Anchoring
+/// on the exit edge is what keeps an upward or sideways tail from spiking
+/// through the body. `span` is the base width along that edge.
+pub fn tail_base(w: f32, h: f32, r: f32, tail: (f32, f32), span: f32) -> ((f32, f32), (f32, f32)) {
+    let (cx, cy) = (w * 0.5, h * 0.5);
+    let (dx, dy) = (tail.0 - cx, tail.1 - cy);
+    let span = span.max(6.0);
+    if dx.abs() < 1e-6 && dy.abs() < 1e-6 {
+        let bx = w * 0.30;
+        return ((bx, h - r * 0.5), (bx + span, h - r * 0.5));
+    }
+    // Ray from the box center toward the tip: which edge does it cross?
+    let tx = if dx.abs() > 1e-6 { cx / dx.abs() } else { f32::MAX };
+    let ty = if dy.abs() > 1e-6 { cy / dy.abs() } else { f32::MAX };
+    if ty <= tx {
+        let ex = cx + dx * ty;
+        let y = if dy > 0.0 { h - r * 0.5 } else { r * 0.5 };
+        let lo = (ex - span * 0.5).clamp(r, (w - r - span).max(r));
+        ((lo, y), (lo + span, y))
+    } else {
+        let ey = cy + dy * tx;
+        let x = if dx > 0.0 { w - r * 0.5 } else { r * 0.5 };
+        let lo = (ey - span * 0.5).clamp(r, (h - r - span).max(r));
+        ((x, lo), (x, lo + span))
+    }
+}
+
+/// Smart bubble placement around faces. Given a candidate body at (bx, by)
+/// of size (bw, bh) and face rects (x, y, w, h) in the SAME coordinate
+/// space, return the body position plus the box-local tail tip so that:
+///
+/// * the tail points at the NEAREST face center (out through the body
+///   border, extended toward but never past the face center), and
+/// * the body never covers the face: if it overlaps, it is pushed out
+///   along the face rect's smallest penetration, then clamped into the
+///   canvas.
+///
+/// Returns None when there are no faces (caller keeps its own default).
+pub fn aim_bubble(
+    bx: f32,
+    by: f32,
+    bw: f32,
+    bh: f32,
+    faces: &[(f32, f32, f32, f32)],
+    canvas_w: f32,
+    canvas_h: f32,
+) -> Option<(f32, f32, (f32, f32))> {
+    let (bw, bh) = (bw.max(20.0), bh.max(20.0));
+    let nearest = faces.iter().min_by(|a, b| {
+        let d = |r: &(f32, f32, f32, f32)| {
+            let px = r.0 + r.2 * 0.5 - (bx + bw * 0.5);
+            let py = r.1 + r.3 * 0.5 - (by + bh * 0.5);
+            px * px + py * py
+        };
+        d(a).total_cmp(&d(b))
+    })?;
+    let (fx, fy, fw, fh) = *nearest;
+    let fc = (fx + fw * 0.5, fy + fh * 0.5);
+    let (mut bx, mut by) = (bx, by);
+    // Push the body out of the face rect along its smallest penetration.
+    let ox = (bx + bw).min(fx + fw) - bx.max(fx);
+    let oy = (by + bh).min(fy + fh) - by.max(fy);
+    if ox > 0.0 && oy > 0.0 {
+        if ox < oy {
+            if bx + bw * 0.5 < fc.0 {
+                bx -= ox;
+            } else {
+                bx += ox;
+            }
+        } else if by + bh * 0.5 < fc.1 {
+            by -= oy;
+        } else {
+            by += oy;
+        }
+        bx = bx.clamp(0.0, (canvas_w - bw).max(0.0));
+        by = by.clamp(0.0, (canvas_h - bh).max(0.0));
+    }
+    // Tail: ray from the body center toward the face center, out through
+    // the box border, extended toward (but not past) the face center.
+    let bc = (bx + bw * 0.5, by + bh * 0.5);
+    let (dx, dy) = (fc.0 - bc.0, fc.1 - bc.1);
+    let len = (dx * dx + dy * dy).sqrt();
+    if len < 1.0 {
+        return Some((bx, by, (bw * 0.5, bh * 1.35)));
+    }
+    let (ux, uy) = (dx / len, dy / len);
+    let tx = if ux.abs() > 1e-6 { (bw * 0.5) / ux.abs() } else { f32::MAX };
+    let ty = if uy.abs() > 1e-6 { (bh * 0.5) / uy.abs() } else { f32::MAX };
+    let ext = (bw.min(bh) * 0.35).clamp(24.0, 260.0);
+    let reach = (tx.min(ty) + ext).min(len);
+    // Tail tips are box-ORIGIN relative (render_bubble's convention).
+    Some((bx, by, (bw * 0.5 + ux * reach, bh * 0.5 + uy * reach)))
 }

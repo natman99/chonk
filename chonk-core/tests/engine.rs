@@ -815,3 +815,166 @@ fn arrow_render_and_roundtrip() {
     }
     std::fs::remove_file(&path).ok();
 }
+
+
+// ---------------------------------------------------------------- faces
+
+/// Draw a cartoon face (license-free fixture) with the proportions the
+/// Haar cascade responds to: face oval, dark brow/eye band, mouth.
+fn synthetic_face(w: u32, h: u32) -> image::DynamicImage {
+    use chonk_core::tiny_skia as sk;
+    let mut pm = sk::Pixmap::new(w, h).unwrap();
+    pm.fill(sk::Color::from_rgba8(150, 150, 150, 255));
+    let (cx, cy, r) = (w as f32 * 0.5, h as f32 * 0.5, (w.min(h) as f32) * 0.33);
+    let mut b = sk::PathBuilder::new();
+    b.push_oval(sk::Rect::from_xywh(cx - r, cy - r * 1.3, r * 2.0, r * 2.6).unwrap());
+    let p = b.finish().unwrap();
+    let mut paint = sk::Paint::default();
+    paint.set_color_rgba8(225, 200, 175, 255);
+    pm.fill_path(&p, &paint, sk::FillRule::Winding, sk::Transform::default(), None);
+    let mut b2 = sk::PathBuilder::new();
+    b2.push_rect(sk::Rect::from_xywh(cx - r * 0.7, cy - r * 0.35, r * 1.4, r * 0.22).unwrap());
+    b2.push_oval(sk::Rect::from_xywh(cx - r * 0.55, cy - r * 0.28, r * 0.3, r * 0.2).unwrap());
+    b2.push_oval(sk::Rect::from_xywh(cx + r * 0.25, cy - r * 0.28, r * 0.3, r * 0.2).unwrap());
+    if let Some(p2) = b2.finish() {
+        let mut dp = sk::Paint::default();
+        dp.set_color_rgba8(40, 35, 30, 255);
+        pm.fill_path(&p2, &dp, sk::FillRule::Winding, sk::Transform::default(), None);
+    }
+    let mut b3 = sk::PathBuilder::new();
+    b3.push_rect(sk::Rect::from_xywh(cx - r * 0.3, cy + r * 0.5, r * 0.6, r * 0.12).unwrap());
+    if let Some(p3) = b3.finish() {
+        let mut dp = sk::Paint::default();
+        dp.set_color_rgba8(90, 50, 45, 255);
+        pm.fill_path(&p3, &dp, sk::FillRule::Winding, sk::Transform::default(), None);
+    }
+    let buf = image::RgbaImage::from_raw(pm.width(), pm.height(), pm.data().to_vec()).unwrap();
+    image::DynamicImage::ImageRgba8(buf)
+}
+
+#[test]
+fn tail_base_anchors_on_the_exit_edge() {
+    let (w, h, r) = (300.0f32, 200.0, 36.0);
+    // Tip above the box: base on the TOP edge, not spiking through the body.
+    let (b1, b2) = chonk_core::bubble::tail_base(w, h, r, (150.0, -60.0), w * 0.18);
+    assert!(b1.1 < h * 0.5 && b2.1 < h * 0.5, "upward tail base not on top edge: {b1:?} {b2:?}");
+    // Tip below: the classic bottom edge.
+    let (b1, b2) = chonk_core::bubble::tail_base(w, h, r, (90.0, 270.0), w * 0.18);
+    assert!(b1.1 > h * 0.5 && b2.1 > h * 0.5, "downward tail base not on bottom edge");
+    // Tip to the left: left edge.
+    let (b1, b2) = chonk_core::bubble::tail_base(w, h, r, (-60.0, 100.0), w * 0.18);
+    assert!(b1.0 < w * 0.5 && b2.0 < w * 0.5, "leftward tail base not on left edge");
+}
+
+#[test]
+fn aim_bubble_points_at_face_and_dodges_it() {
+    let faces = [(400.0f32, 400.0, 200.0, 200.0)];
+    // Bubble placed right on top of the face.
+    let (bx, by, tail) = chonk_core::bubble::aim_bubble(350.0, 350.0, 300.0, 200.0, &faces, 1000.0, 1000.0).unwrap();
+    // Body no longer overlaps the face rect.
+    let ox = (bx + 300.0).min(600.0) - bx.max(400.0);
+    let oy = (by + 200.0).min(600.0) - by.max(400.0);
+    assert!(ox <= 0.0 || oy <= 0.0, "body still covers the face");
+    // Body stays inside the canvas.
+    assert!(bx >= 0.0 && by >= 0.0 && bx + 300.0 <= 1000.0 && by + 200.0 <= 1000.0);
+    // Tail sticks out of the box...
+    assert!(
+        tail.0 < 0.0 || tail.0 > 300.0 || tail.1 < 0.0 || tail.1 > 200.0,
+        "tail tip inside the body box: {tail:?}"
+    );
+    // ...and points toward the face center.
+    let bc = (bx + 150.0, by + 100.0);
+    let tip = (bx + tail.0, by + tail.1);
+    let d = (tip.0 - bc.0, tip.1 - bc.1);
+    let f = (500.0 - bc.0, 500.0 - bc.1);
+    assert!(d.0 * f.0 + d.1 * f.1 > 0.0, "tail points away from the face");
+}
+
+#[test]
+fn aim_bubble_does_not_move_a_clear_bubble() {
+    let faces = [(100.0f32, 100.0, 80.0, 80.0)];
+    // Already clear of the face: the body must not move, only the tail.
+    let (bx, by, tail) = chonk_core::bubble::aim_bubble(600.0, 600.0, 200.0, 100.0, &faces, 1000.0, 1000.0).unwrap();
+    assert_eq!((bx, by), (600.0, 600.0));
+    let bc = (bx + 100.0, by + 50.0);
+    let tip = (bx + tail.0, by + tail.1);
+    let d = (tip.0 - bc.0, tip.1 - bc.1);
+    let f = (140.0 - bc.0, 140.0 - bc.1);
+    assert!(d.0 * f.0 + d.1 * f.1 > 0.0, "tail points away from the face");
+}
+
+#[test]
+fn aim_bubble_without_faces_is_none() {
+    assert!(chonk_core::bubble::aim_bubble(10.0, 10.0, 100.0, 100.0, &[], 500.0, 500.0).is_none());
+}
+
+#[test]
+fn cascade_parses_completely() {
+    // The bundled OpenCV cascade: 20 stages, 2094 features, every stage
+    // populated. A parser regression shows up here before it shows up
+    // as "detects nothing".
+    let (features, stages, trees) = chonk_core::face::cascade_stats();
+    assert_eq!(stages, 20);
+    assert_eq!(features, 2094);
+    assert_eq!(trees.len(), 20);
+    assert!(trees.iter().all(|&t| t > 0));
+}
+
+#[test]
+fn detects_synthetic_face() {
+    // Small on purpose: the scan runs in debug profile under `cargo test`.
+    // Eyes off: this fixture tests the FACE cascade; the drawn cartoon
+    // eyes are not photo-like enough for the eye cascade (see
+    // eye_verification_rejects_face_without_detectable_eyes).
+    let img = synthetic_face(160, 160);
+    let p = chonk_core::face::Params { verify_eyes: false, ..Default::default() };
+    let faces = chonk_core::face::detect_faces_with(&img, 640, &p);
+    assert!(!faces.is_empty(), "cascade must find the drawn face");
+    let f = &faces[0];
+    let cx = f.x + f.w * 0.5;
+    let cy = f.y + f.h * 0.5;
+    assert!((cx - 80.0).abs() < 40.0, "face center x out of range: {cx}");
+    assert!((cy - 80.0).abs() < 45.0, "face center y out of range: {cy}");
+}
+
+#[test]
+fn eye_verification_rejects_face_without_detectable_eyes() {
+    // The same cartoon face, big enough for the eye cascade to apply
+    // (>= EYE_VERIFY_MIN), with default params: the face cascade fires
+    // but no photo-like eyes are found, so the candidate is dropped.
+    // This is what kills face-shaped false positives on busy patterns.
+    let img = synthetic_face(160, 160);
+    let faces = chonk_core::face::detect_faces(&img, 640);
+    assert!(faces.is_empty(), "eye verification should reject the cartoon face: {faces:?}");
+}
+
+#[test]
+fn no_faces_on_flat_or_structured_non_faces() {
+    use chonk_core::tiny_skia as sk;
+    // Flat gray: zero variance everywhere.
+    let flat_buf = image::RgbaImage::from_pixel(160, 160, image::Rgba([150, 150, 150, 255]));
+    let flat = image::DynamicImage::ImageRgba8(flat_buf);
+    assert!(chonk_core::face::detect_faces(&flat, 640).is_empty(), "flat gray must yield nothing");
+    // Checkerboard: strong edges, no face structure.
+    let mut pm = sk::Pixmap::new(160, 160).unwrap();
+    for y in 0..160 / 20 {
+        for x in 0..160 / 20 {
+            let c = if (x + y) % 2 == 0 {
+                sk::Color::from_rgba8(30, 30, 30, 255)
+            } else {
+                sk::Color::from_rgba8(230, 230, 230, 255)
+            };
+            let mut b = sk::PathBuilder::new();
+            b.push_rect(sk::Rect::from_xywh((x * 20) as f32, (y * 20) as f32, 20.0, 20.0).unwrap());
+            if let Some(p) = b.finish() {
+                let mut paint = sk::Paint::default();
+                paint.set_color(c);
+                pm.fill_path(&p, &paint, sk::FillRule::Winding, sk::Transform::default(), None);
+            }
+        }
+    }
+    let buf = image::RgbaImage::from_raw(pm.width(), pm.height(), pm.data().to_vec()).unwrap();
+    let board = image::DynamicImage::ImageRgba8(buf);
+    assert!(chonk_core::face::detect_faces(&board, 640).is_empty(), "checkerboard must yield nothing");
+}
+

@@ -11,6 +11,8 @@ cosmic-text = "0.19"
 swash = "0.2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "qoi", "bmp", "tiff"] }
 imageproc = "0.25"
+# Already in the tree via resvg; direct dep for cascade XML parsing.
+quick-xml = "0.41"
 
 [profile.release]
 lto = "thin"
