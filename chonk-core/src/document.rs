@@ -29,7 +29,11 @@ impl Transform {
         let t = sk::Transform::from_translate(self.x, self.y);
         let t = t.pre_scale(self.scale, self.sy());
         if self.rotation_deg != 0.0 {
-            t.pre_rotate(self.rotation_deg.to_radians())
+            // tiny-skia's pre_rotate takes DEGREES (its own docs say so).
+            // Passing to_radians() made every rotation ~57x too small:
+            // rot=90 produced a 1.57-degree matrix, so bubbles/text
+            // looked unrotated no matter how far the panel was clicked.
+            t.pre_rotate(self.rotation_deg)
         } else {
             t
         }

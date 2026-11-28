@@ -214,18 +214,18 @@ impl Renderer {
         for layer in doc.layers.iter().filter(|l| l.visible) {
             match &layer.kind {
                 LayerKind::Image { pixmap } => {
-                    blit(canvas, pixmap, &layer.transform, layer.opacity, layer.blend, scale);
+                    blit(canvas, pixmap, &layer.transform, (0.0, 0.0), layer.opacity, layer.blend, scale);
                 }
                 LayerKind::AnimatedImage { image } => {
-                    blit(canvas, image.frame(frame), &layer.transform, layer.opacity, layer.blend, scale);
+                    blit(canvas, image.frame(frame), &layer.transform, (0.0, 0.0), layer.opacity, layer.blend, scale);
                 }
                 LayerKind::Svg { tree } => {
                     let pm = crate::svg::render(tree);
-                    blit(canvas, &pm, &layer.transform, layer.opacity, layer.blend, scale);
+                    blit(canvas, &pm, &layer.transform, (0.0, 0.0), layer.opacity, layer.blend, scale);
                 }
                 LayerKind::Text { text, style } => {
                     if let Some(rt) = self.text.render(text, style) {
-                        blit(canvas, &rt.pixmap, &layer.transform, layer.opacity, layer.blend, scale);
+                        blit(canvas, &rt.pixmap, &layer.transform, (0.0, 0.0), layer.opacity, layer.blend, scale);
                     }
                 }
                 LayerKind::Bubble { text, style, kind, w, h, tail } => {
@@ -248,12 +248,7 @@ impl Renderer {
                     // The pixmap origin is offset from the box origin when
                     // the tail sticks out; bake that into the blit position.
                     let off = crate::bubble::bubble_offset(*kind, *w, *h, *tail);
-                    let t = crate::Transform {
-                        x: layer.transform.x + off.0,
-                        y: layer.transform.y + off.1,
-                        ..layer.transform.clone()
-                    };
-                    blit(canvas, &pm, &t, layer.opacity, layer.blend, scale);
+                    blit(canvas, &pm, &layer.transform, off, layer.opacity, layer.blend, scale);
                 }
                 LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, width, rgba } => {
                     let key = format!("{kind:?}{x1}x{y1}->{x2}x{y2}@{ctrl:?}w{width}{rgba:?}");
@@ -267,19 +262,20 @@ impl Renderer {
                         self.arrow_cache.clear();
                     }
                     let off = crate::arrow::arrow_offset(*kind, *x1, *y1, *x2, *y2, *ctrl, *width);
-                    let t = crate::Transform {
-                        x: layer.transform.x + off.0,
-                        y: layer.transform.y + off.1,
-                        ..layer.transform.clone()
-                    };
-                    blit(canvas, &pm, &t, layer.opacity, layer.blend, scale);
+                    blit(canvas, &pm, &layer.transform, off, layer.opacity, layer.blend, scale);
                 }
             }
         }
     }
 }
 
-fn blit(canvas: &mut sk::Pixmap, pm: &sk::Pixmap, t: &crate::Transform, opacity: f32, blend: crate::BlendMode, scale: f32) {
+/// Blit `pm` under the layer transform. `off` is a LOCAL (pre-rotation,
+/// pre-scale) offset from the layer origin to the pixmap origin — bubbles
+/// and arrows need it because their sprite extends outside the box. It has
+/// to be applied in local space: folding it into the doc-space position
+/// instead displaces the sprite by (I - R) * off once the layer is rotated,
+/// which reads as the layer jumping sideways when rotated.
+fn blit(canvas: &mut sk::Pixmap, pm: &sk::Pixmap, t: &crate::Transform, off: (f32, f32), opacity: f32, blend: crate::BlendMode, scale: f32) {
     let mut paint = sk::PixmapPaint::default();
     paint.opacity = opacity.clamp(0.0, 1.0);
     paint.blend_mode = blend.to_skia();
@@ -293,10 +289,16 @@ fn blit(canvas: &mut sk::Pixmap, pm: &sk::Pixmap, t: &crate::Transform, opacity:
     } else {
         sk::FilterQuality::Bilinear
     };
-    let tr = if scale == 1.0 {
-        t.to_skia()
-    } else {
-        t.to_skia().post_scale(scale, scale)
-    };
+    // `off` goes in LOCAL space (pre_translate): the sprite origin is
+    // offset from the layer origin, and folding that offset into the
+    // doc-space position instead displaces the sprite by (I - R) * off
+    // once the layer is rotated — the layer jumps sideways on rot+.
+    let mut tr = t.to_skia();
+    if off.0 != 0.0 || off.1 != 0.0 {
+        tr = tr.pre_translate(off.0, off.1);
+    }
+    if scale != 1.0 {
+        tr = tr.post_scale(scale, scale);
+    }
     canvas.draw_pixmap(0, 0, pm.as_ref(), &paint, tr, None);
 }

@@ -104,9 +104,14 @@ pub fn render_bubble(
     // Tail extent widens the pixmap; keep the box at a known offset.
     let (minx, miny, sw, sh) = bubble_sprite_rect(w, h, tail);
     let (maxx, maxy) = (minx + sw, miny + sh);
-    let pw = maxx.ceil().max(1.0) as u32;
-    let ph = maxy.ceil().max(1.0) as u32;
-    let mut pm = sk::Pixmap::new(pw, ph)?;
+    let (minx, miny, sw, sh) = bubble_sprite_rect(w, h, tail);
+    // The pixmap spans box coords [minx,maxx] x [miny,maxy], so its size is
+    // the sprite EXTENT, not the max corner: sizing it by maxx/maxy drops
+    // exactly the tail's negative overhang, chopping the body on the side
+    // opposite the tail (visible for up/left tails; down-right tails have
+    // no overhang, which is why the default looked fine).
+    let pw = sw.ceil().max(1.0) as u32;
+    let ph = sh.ceil().max(1.0) as u32;    let mut pm = sk::Pixmap::new(pw, ph)?;
     let ox = -minx;
     let oy = -miny;
 

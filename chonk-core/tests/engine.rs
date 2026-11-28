@@ -1039,3 +1039,148 @@ fn dirty_region_patch_covers_bubble_tail_overhang() {
     assert!(!is_bubble(&fixed, probe.0, probe.1), "vacated tail must be background after a sprite-rect patch");
     assert!((300u32..720).flat_map(|x| (210u32..440).map(move |y| (x, y))).any(|(x, y)| is_bubble(&fixed, x, y)), "the tail must still be painted at its NEW position");
 }
+
+#[test]
+fn bubble_body_survives_every_tail_direction() {
+    // The sprite pixmap must cover the whole bubble_sprite_rect, not just
+    // up to the tail's max corner: sizing it by the corner drops the
+    // tail's negative overhang, chopping the body on the side OPPOSITE
+    // the tail (an up-tail bubble lost most of its body; down-right tails
+    // have no overhang, which is why the default looked fine).
+    use chonk_core::bubble::BubbleKind;
+    let style = TextStyle {
+        font_family: "Noto Sans".into(),
+        font_size: 40.0,
+        fill: sk::Color::from_rgba8(0, 0, 0, 255),
+        ..TextStyle::default()
+    };
+    let (w, h) = (200.0f32, 140.0f32);
+    for (dx, dy) in [
+        (0.0f32, -1.0),
+        (1.0, -1.0),
+        (1.0, 0.0),
+        (1.0, 1.0),
+        (0.0, 1.0),
+        (-1.0, 1.0),
+        (-1.0, 0.0),
+        (-1.0, -1.0),
+    ] {
+        let mut doc = Document::new(900, 900);
+        doc.background = Background::Solid(sk::Color::from_rgba8(20, 20, 20, 255));
+        let tail = (100.0 + dx * 190.0, 70.0 + dy * 190.0);
+        doc.add_bubble("hi", style.clone(), BubbleKind::Speech, w, h, tail);
+        let l = doc.layers.last_mut().unwrap();
+        l.transform.x = 350.0;
+        l.transform.y = 350.0;
+        let mut r = Renderer::new();
+        let pm = r.composite_at(&doc, 0);
+        let body_px = pm
+            .data()
+            .chunks(4)
+            .filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200)
+            .count() as f32;
+        // The body is a wobbly comic blob, so probe coverage rather than
+        // exact corners: a chopped body loses far more than this.
+        assert!(
+            body_px > 0.55 * w * h,
+            "tail ({dx},{dy}): only {body_px:.0} px painted (body area {})",
+            w * h
+        );
+    }
+}
+
+#[test]
+fn rotated_bubble_pivots_on_its_box_origin() {
+    // The sprite offset (bubble tail overhang) must be applied in the
+    // layer's LOCAL space. Adding it in doc space instead displaced the
+    // body by (I - R) * offset once rotation actually worked — visible as
+    // the bubble jumping sideways when rotated.
+    use chonk_core::bubble::BubbleKind;
+    let style = TextStyle {
+        font_family: "Noto Sans".into(),
+        font_size: 40.0,
+        fill: sk::Color::from_rgba8(0, 0, 0, 255),
+        ..TextStyle::default()
+    };
+    let bbox = |rot: f32| -> (i32, i32, i32, i32) {
+        let mut doc = Document::new(900, 900);
+        doc.background = Background::Solid(sk::Color::from_rgba8(20, 20, 20, 255));
+        doc.add_bubble(
+            "hi",
+            style.clone(),
+            BubbleKind::Speech,
+            200.0,
+            140.0,
+            (100.0, -160.0),
+        );
+        let l = doc.layers.last_mut().unwrap();
+        l.transform.x = 350.0;
+        l.transform.y = 450.0;
+        l.transform.rotation_deg = rot;
+        let mut r = Renderer::new();
+        let pm = r.composite_at(&doc, 0);
+        let (mut mnx, mut mxx, mut mny, mut mxy) = (i32::MAX, 0, i32::MAX, 0);
+        for (i, p) in pm.data().chunks(4).enumerate() {
+            if p[0] > 200 && p[1] > 200 && p[2] > 200 {
+                let (x, y) = (i as i32 % pm.width() as i32, i as i32 / pm.width() as i32);
+                mnx = mnx.min(x);
+                mxx = mxx.max(x);
+                mny = mny.min(y);
+                mxy = mxy.max(y);
+            }
+        }
+        (mnx, mny, mxx, mxy)
+    };
+    let (x0, y0, x1, y1) = bbox(0.0);
+    let (a0, b0, a1, b1) = bbox(180.0);
+    // Mirroring the rot=0 bbox about the box origin (350,450) must give
+    // the rot=180 bbox (a couple of px of antialiasing slack).
+    let (e0, f0, e1, f1) = (
+        350 - (x1 - 350),
+        450 - (y1 - 450),
+        350 - (x0 - 350),
+        450 - (y0 - 450),
+    );
+    assert!(
+        (a0 - e0).abs() <= 3
+            && (b0 - f0).abs() <= 3
+            && (a1 - e1).abs() <= 3
+            && (b1 - f1).abs() <= 3,
+        "rot=180 bbox ({a0},{b0})-({a1},{b1}) != mirrored ({e0},{f0})-({e1},{f1})"
+    );
+}
+
+#[test]
+fn transform_rotation_is_in_degrees() {
+    // tiny-skia's pre_rotate takes degrees. Passing to_radians() made every
+    // rotation ~57x too small (rot=90 rendered as 1.57 degrees), so the
+    // panel's rot+/rot- appeared to do nothing.
+    let t = chonk_core::document::Transform {
+        x: 0.0,
+        y: 0.0,
+        scale: 1.0,
+        scale_y: None,
+        rotation_deg: 90.0,
+    };
+    let s = t.to_skia();
+    assert!(
+        (s.kx + 1.0).abs() < 1e-3,
+        "kx should be -1 for 90deg, got {}",
+        s.kx
+    );
+    assert!(
+        (s.ky - 1.0).abs() < 1e-3,
+        "ky should be +1 for 90deg, got {}",
+        s.ky
+    );
+    let t45 = chonk_core::document::Transform {
+        rotation_deg: 45.0,
+        ..t.clone()
+    };
+    let s45 = t45.to_skia();
+    assert!(
+        (s45.kx + std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3,
+        "45deg kx = {}",
+        s45.kx
+    );
+}

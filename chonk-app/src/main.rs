@@ -4842,10 +4842,38 @@ impl MemeView {
     fn adjust_rotation(&mut self, delta: f32) {
         if let Some(i) = self.selected {
             self.snapshot_tagged("rot");
-            if let Some(l) = self.doc.layers.get_mut(i) {
-                l.transform.rotation_deg = (l.transform.rotation_deg + delta).rem_euclid(360.0);
-                self.invalidate();
-            }
+            self.set_rotation(i, self.doc.layers[i].transform.rotation_deg + delta);
+            self.invalidate();
+        }
+    }
+
+    /// Set a layer's rotation, keeping its box CENTER fixed on screen.
+    /// The render pivot is the layer origin (top-left), so without this
+    /// compensation every rot+/rot- click swings the layer across the
+    /// canvas by (R_old - R_new) * center — which reads as "rotation is
+    /// broken" even when it isn't.
+    fn set_rotation(&mut self, i: usize, deg: f32) {
+        let (w, h) = layer_size_of(&self.doc, &mut self.renderer, i).unwrap_or((0.0, 0.0));
+        let (sx, sy, old) = {
+            let l = &self.doc.layers[i];
+            (
+                l.transform.scale,
+                l.transform.sy(),
+                l.transform.rotation_deg,
+            )
+        };
+        let (cx, cy) = (w * 0.5, h * 0.5);
+        // Doc-space offset of the box center under T(x,y) * S * R.
+        let center_off = |deg: f32| -> (f32, f32) {
+            let r = deg.to_radians();
+            let (rx, ry) = (cx * r.cos() - cy * r.sin(), cx * r.sin() + cy * r.cos());
+            (rx * sx, ry * sy)
+        };
+        let (a, b) = (center_off(old), center_off(deg));
+        if let Some(l) = self.doc.layers.get_mut(i) {
+            l.transform.rotation_deg = deg.rem_euclid(360.0);
+            l.transform.x += a.0 - b.0;
+            l.transform.y += a.1 - b.1;
         }
     }
 
