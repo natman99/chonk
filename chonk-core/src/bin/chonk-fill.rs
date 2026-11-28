@@ -7,7 +7,6 @@
 //! to a readable file, otherwise as literal text. `--list` prints slot
 //! names. Batch: run once per row of your data (or loop a folder).
 
-
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut template_path = None;
@@ -98,7 +97,9 @@ fn main() {
     for wm in &watermarks {
         let (plat, text) = wm.split_once('=').unwrap_or((wm.as_str(), "@reposted"));
         let Some(style) = chonk_core::watermark::WatermarkStyle::parse(plat) else {
-            eprintln!("unknown watermark platform: {plat} (tiktok|instagram|youtube|snapchat|reddit)");
+            eprintln!(
+                "unknown watermark platform: {plat} (tiktok|instagram|youtube|snapchat|reddit)"
+            );
             std::process::exit(2);
         };
         chonk_core::watermark::add_watermark(&mut doc, style, text);

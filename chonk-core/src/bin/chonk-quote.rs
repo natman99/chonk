@@ -13,7 +13,12 @@ fn parse_hex(s: &str) -> Option<sk::Color> {
         return None;
     }
     let v = u32::from_str_radix(s, 16).ok()?;
-    Some(sk::Color::from_rgba8(((v >> 16) & 0xff) as u8, ((v >> 8) & 0xff) as u8, (v & 0xff) as u8, 255))
+    Some(sk::Color::from_rgba8(
+        ((v >> 16) & 0xff) as u8,
+        ((v >> 8) & 0xff) as u8,
+        (v & 0xff) as u8,
+        255,
+    ))
 }
 
 fn main() {
@@ -29,11 +34,17 @@ fn main() {
                 i += 1;
             }
             "-w" => {
-                spec.width = args.get(i + 1).and_then(|v| v.parse().ok()).unwrap_or(spec.width);
+                spec.width = args
+                    .get(i + 1)
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(spec.width);
                 i += 1;
             }
             "-h" => {
-                spec.height = args.get(i + 1).and_then(|v| v.parse().ok()).unwrap_or(spec.height);
+                spec.height = args
+                    .get(i + 1)
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(spec.height);
                 i += 1;
             }
             "--font" => {

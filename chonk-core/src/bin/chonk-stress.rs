@@ -28,7 +28,11 @@ fn main() {
     let mut doc = Document::new(1080, 1080);
     doc.background = Background::Solid(sk::Color::from_rgba8(20, 20, 30, 255));
     for i in 0..10 {
-        let pm = solid(600, 600, sk::Color::from_rgba8(200 - i * 15, 80, 120 + i * 10, 200));
+        let pm = solid(
+            600,
+            600,
+            sk::Color::from_rgba8(200 - i * 15, 80, 120 + i * 10, 200),
+        );
         doc.add_image(pm);
         doc.layers.last_mut().unwrap().transform.x = (i as f32) * 40.0;
         doc.layers.last_mut().unwrap().transform.y = (i as f32) * 40.0;
@@ -42,7 +46,11 @@ fn main() {
     let mut doc4k = Document::new(3840, 2160);
     doc4k.background = Background::Solid(sk::Color::from_rgba8(20, 20, 30, 255));
     for i in 0..10 {
-        let pm = solid(1600, 1200, sk::Color::from_rgba8(200 - i * 15, 80, 120 + i * 10, 200));
+        let pm = solid(
+            1600,
+            1200,
+            sk::Color::from_rgba8(200 - i * 15, 80, 120 + i * 10, 200),
+        );
         doc4k.add_image(pm);
         doc4k.layers.last_mut().unwrap().transform.x = (i as f32) * 150.0;
         doc4k.layers.last_mut().unwrap().transform.y = (i as f32) * 100.0;
@@ -61,7 +69,11 @@ fn main() {
     let mut doc20 = Document::new(1080, 1080);
     doc20.background = Background::Solid(sk::Color::from_rgba8(20, 20, 30, 255));
     for i in 0..20 {
-        let pm = solid(1080, 1080, sk::Color::from_rgba8(10 + i * 10, 100, 200 - i * 8, 60));
+        let pm = solid(
+            1080,
+            1080,
+            sk::Color::from_rgba8(10 + i * 10, 100, 200 - i * 8, 60),
+        );
         doc20.add_image(pm);
     }
     bench("1080p, 20 FULL-canvas alpha layers", 10, || {
@@ -71,12 +83,20 @@ fn main() {
     // ---- Animated GIF playback frame: 1080p canvas, 300x300 animated layer.
     let mut docgif = Document::new(1080, 1080);
     docgif.background = Background::Solid(sk::Color::from_rgba8(20, 20, 30, 255));
-    let frames: Vec<sk::Pixmap> = (0..12).map(|i| solid(300, 300, sk::Color::from_rgba8(i * 20, 100, 150, 255))).collect();
-    docgif.add_animated(chonk_core::document::AnimatedImage { frames, delays_ms: vec![50; 12] });
-    let mut fr = 0usize;
-    bench("1080p playback frame (300px anim layer, solid bg)", 30, || {
-        fr += 1;
-        std::hint::black_box(r.composite_at(&docgif, fr));
+    let frames: Vec<sk::Pixmap> = (0..12)
+        .map(|i| solid(300, 300, sk::Color::from_rgba8(i * 20, 100, 150, 255)))
+        .collect();
+    docgif.add_animated(chonk_core::document::AnimatedImage {
+        frames,
+        delays_ms: vec![50; 12],
     });
-
+    let mut fr = 0usize;
+    bench(
+        "1080p playback frame (300px anim layer, solid bg)",
+        30,
+        || {
+            fr += 1;
+            std::hint::black_box(r.composite_at(&docgif, fr));
+        },
+    );
 }

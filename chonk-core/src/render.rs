@@ -24,7 +24,12 @@ impl Default for Renderer {
 
 impl Renderer {
     pub fn new() -> Self {
-        Self { text: TextEngine::new(), bg_cache: std::collections::HashMap::new(), bubble_cache: std::collections::HashMap::new(), arrow_cache: std::collections::HashMap::new() }
+        Self {
+            text: TextEngine::new(),
+            bg_cache: std::collections::HashMap::new(),
+            bubble_cache: std::collections::HashMap::new(),
+            arrow_cache: std::collections::HashMap::new(),
+        }
     }
 
     pub fn composite(&mut self, doc: &Document) -> sk::Pixmap {
@@ -48,7 +53,10 @@ impl Renderer {
         }
         let w = ((doc.width as f32) * scale).max(1.0) as u32;
         let h = ((doc.height as f32) * scale).max(1.0) as u32;
-        let key = format!("S{scale:.4} {}x{}{:?}", doc.width, doc.height, doc.background);
+        let key = format!(
+            "S{scale:.4} {}x{}{:?}",
+            doc.width, doc.height, doc.background
+        );
         let mut canvas = match self.bg_cache.get(&key) {
             Some(c) => c.clone(),
             None => {
@@ -134,7 +142,13 @@ impl Renderer {
         let mut sub_doc = Document::new(w, h);
         sub_doc.background = match &doc.background {
             Background::Transparent | Background::Solid(_) => doc.background.clone(),
-            Background::LinearGradient { x1, y1, x2, y2, stops } => Background::LinearGradient {
+            Background::LinearGradient {
+                x1,
+                y1,
+                x2,
+                y2,
+                stops,
+            } => Background::LinearGradient {
                 x1: *x1 - x as f32,
                 y1: *y1 - y as f32,
                 x2: *x2 - x as f32,
@@ -174,10 +188,18 @@ impl Renderer {
         match &doc.background {
             Background::Transparent => {}
             Background::Solid(c) => canvas.fill(*c),
-            Background::LinearGradient { x1, y1, x2, y2, stops } => {
+            Background::LinearGradient {
+                x1,
+                y1,
+                x2,
+                y2,
+                stops,
+            } => {
                 let mut paint = sk::Paint::default();
-                let stops: Vec<sk::GradientStop> =
-                    stops.iter().map(|(p, c)| sk::GradientStop::new(*p, *c)).collect();
+                let stops: Vec<sk::GradientStop> = stops
+                    .iter()
+                    .map(|(p, c)| sk::GradientStop::new(*p, *c))
+                    .collect();
                 if let Some(shader) = sk::LinearGradient::new(
                     sk::Point { x: *x1, y: *y1 },
                     sk::Point { x: *x2, y: *y2 },
@@ -190,7 +212,13 @@ impl Renderer {
                 let rect = sk::Rect::from_xywh(0.0, 0.0, doc.width as f32, doc.height as f32)
                     .expect("non-zero canvas");
                 let path = sk::PathBuilder::from_rect(rect);
-                canvas.fill_path(&path, &paint, sk::FillRule::Winding, sk::Transform::default(), None);
+                canvas.fill_path(
+                    &path,
+                    &paint,
+                    sk::FillRule::Winding,
+                    sk::Transform::default(),
+                    None,
+                );
             }
         }
 
@@ -214,32 +242,73 @@ impl Renderer {
         for layer in doc.layers.iter().filter(|l| l.visible) {
             match &layer.kind {
                 LayerKind::Image { pixmap } => {
-                    blit(canvas, pixmap, &layer.transform, (0.0, 0.0), layer.opacity, layer.blend, scale);
+                    blit(
+                        canvas,
+                        pixmap,
+                        &layer.transform,
+                        (0.0, 0.0),
+                        layer.opacity,
+                        layer.blend,
+                        scale,
+                    );
                 }
                 LayerKind::AnimatedImage { image } => {
-                    blit(canvas, image.frame(frame), &layer.transform, (0.0, 0.0), layer.opacity, layer.blend, scale);
+                    blit(
+                        canvas,
+                        image.frame(frame),
+                        &layer.transform,
+                        (0.0, 0.0),
+                        layer.opacity,
+                        layer.blend,
+                        scale,
+                    );
                 }
                 LayerKind::Svg { tree } => {
                     let pm = crate::svg::render(tree);
-                    blit(canvas, &pm, &layer.transform, (0.0, 0.0), layer.opacity, layer.blend, scale);
+                    blit(
+                        canvas,
+                        &pm,
+                        &layer.transform,
+                        (0.0, 0.0),
+                        layer.opacity,
+                        layer.blend,
+                        scale,
+                    );
                 }
                 LayerKind::Text { text, style } => {
                     if let Some(rt) = self.text.render(text, style) {
-                        blit(canvas, &rt.pixmap, &layer.transform, (0.0, 0.0), layer.opacity, layer.blend, scale);
+                        blit(
+                            canvas,
+                            &rt.pixmap,
+                            &layer.transform,
+                            (0.0, 0.0),
+                            layer.opacity,
+                            layer.blend,
+                            scale,
+                        );
                     }
                 }
-                LayerKind::Bubble { text, style, kind, w, h, tail } => {
-                    let key = format!(
-                        "{text}\u{1f}{kind:?}{w}x{h}@{tail:?}{style:?}"
-                    );
+                LayerKind::Bubble {
+                    text,
+                    style,
+                    kind,
+                    w,
+                    h,
+                    tail,
+                } => {
+                    let key = format!("{text}\u{1f}{kind:?}{w}x{h}@{tail:?}{style:?}");
                     let pm = self.bubble_cache.get(&key).cloned().unwrap_or_else(|| {
                         std::sync::Arc::new(
                             crate::bubble::render_bubble(
-                                &mut self.text, text, style, *kind, *w, *h, *tail,
+                                &mut self.text,
+                                text,
+                                style,
+                                *kind,
+                                *w,
+                                *h,
+                                *tail,
                             )
-                            .unwrap_or_else(|| {
-                                sk::Pixmap::new(1, 1).expect("1x1 pixmap")
-                            }),
+                            .unwrap_or_else(|| sk::Pixmap::new(1, 1).expect("1x1 pixmap")),
                         )
                     });
                     if self.bubble_cache.len() > 64 {
@@ -248,21 +317,48 @@ impl Renderer {
                     // The pixmap origin is offset from the box origin when
                     // the tail sticks out; bake that into the blit position.
                     let off = crate::bubble::bubble_offset(*kind, *w, *h, *tail);
-                    blit(canvas, &pm, &layer.transform, off, layer.opacity, layer.blend, scale);
+                    blit(
+                        canvas,
+                        &pm,
+                        &layer.transform,
+                        off,
+                        layer.opacity,
+                        layer.blend,
+                        scale,
+                    );
                 }
-                LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, width, rgba } => {
+                LayerKind::Arrow {
+                    kind,
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    ctrl,
+                    width,
+                    rgba,
+                } => {
                     let key = format!("{kind:?}{x1}x{y1}->{x2}x{y2}@{ctrl:?}w{width}{rgba:?}");
                     let pm = self.arrow_cache.get(&key).cloned().unwrap_or_else(|| {
                         std::sync::Arc::new(
-                            crate::arrow::render_arrow(*kind, *x1, *y1, *x2, *y2, *ctrl, *width, *rgba)
-                                .unwrap_or_else(|| sk::Pixmap::new(1, 1).expect("1x1 pixmap")),
+                            crate::arrow::render_arrow(
+                                *kind, *x1, *y1, *x2, *y2, *ctrl, *width, *rgba,
+                            )
+                            .unwrap_or_else(|| sk::Pixmap::new(1, 1).expect("1x1 pixmap")),
                         )
                     });
                     if self.arrow_cache.len() > 64 {
                         self.arrow_cache.clear();
                     }
                     let off = crate::arrow::arrow_offset(*kind, *x1, *y1, *x2, *y2, *ctrl, *width);
-                    blit(canvas, &pm, &layer.transform, off, layer.opacity, layer.blend, scale);
+                    blit(
+                        canvas,
+                        &pm,
+                        &layer.transform,
+                        off,
+                        layer.opacity,
+                        layer.blend,
+                        scale,
+                    );
                 }
             }
         }
@@ -275,7 +371,15 @@ impl Renderer {
 /// to be applied in local space: folding it into the doc-space position
 /// instead displaces the sprite by (I - R) * off once the layer is rotated,
 /// which reads as the layer jumping sideways when rotated.
-fn blit(canvas: &mut sk::Pixmap, pm: &sk::Pixmap, t: &crate::Transform, off: (f32, f32), opacity: f32, blend: crate::BlendMode, scale: f32) {
+fn blit(
+    canvas: &mut sk::Pixmap,
+    pm: &sk::Pixmap,
+    t: &crate::Transform,
+    off: (f32, f32),
+    opacity: f32,
+    blend: crate::BlendMode,
+    scale: f32,
+) {
     let mut paint = sk::PixmapPaint::default();
     paint.opacity = opacity.clamp(0.0, 1.0);
     paint.blend_mode = blend.to_skia();
@@ -284,11 +388,12 @@ fn blit(canvas: &mut sk::Pixmap, pm: &sk::Pixmap, t: &crate::Transform, off: (f3
     // (drags) stays Nearest — Bilinear in a debug build costs 10x for
     // sub-pixel smoothness nobody sees at meme scale. Preview compositing
     // (scale != 1) always downsamples, so Bilinear.
-    paint.quality = if t.scale == 1.0 && t.scale_y.is_none() && t.rotation_deg == 0.0 && scale == 1.0 {
-        sk::FilterQuality::Nearest
-    } else {
-        sk::FilterQuality::Bilinear
-    };
+    paint.quality =
+        if t.scale == 1.0 && t.scale_y.is_none() && t.rotation_deg == 0.0 && scale == 1.0 {
+            sk::FilterQuality::Nearest
+        } else {
+            sk::FilterQuality::Bilinear
+        };
     // `off` goes in LOCAL space (pre_translate): the sprite origin is
     // offset from the layer origin, and folding that offset into the
     // doc-space position instead displaces the sprite by (I - R) * off

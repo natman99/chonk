@@ -137,9 +137,12 @@ pub fn fry(pm: &sk::Pixmap, spec: &FrySpec) -> sk::Pixmap {
             // Noise.
             if spec.noise > 0 {
                 let amp = spec.noise as f32;
-                r = (r + ((next() >> 16) as f32 / u16::MAX as f32 - 0.5) * 2.0 * amp).clamp(0.0, 255.0);
-                g = (g + ((next() >> 16) as f32 / u16::MAX as f32 - 0.5) * 2.0 * amp).clamp(0.0, 255.0);
-                b = (b + ((next() >> 16) as f32 / u16::MAX as f32 - 0.5) * 2.0 * amp).clamp(0.0, 255.0);
+                r = (r + ((next() >> 16) as f32 / u16::MAX as f32 - 0.5) * 2.0 * amp)
+                    .clamp(0.0, 255.0);
+                g = (g + ((next() >> 16) as f32 / u16::MAX as f32 - 0.5) * 2.0 * amp)
+                    .clamp(0.0, 255.0);
+                b = (b + ((next() >> 16) as f32 / u16::MAX as f32 - 0.5) * 2.0 * amp)
+                    .clamp(0.0, 255.0);
             }
             px[0] = r as u8;
             px[1] = g as u8;

@@ -18,7 +18,11 @@ fn solid_background_and_alpha_blend() {
     let p = out.pixels()[5 * 10 + 5];
     // Layer is 50%-alpha red (premul r=128) drawn at 50% opacity over opaque blue:
     // r = 128*0.5 = 64; blue = 255 * (1 - 0.5*0.5) ≈ 191.
-    assert!(p.red() > 55 && p.red() < 75, "red {} (premul over blue)", p.red());
+    assert!(
+        p.red() > 55 && p.red() < 75,
+        "red {} (premul over blue)",
+        p.red()
+    );
     assert!(p.blue() > 180 && p.blue() < 200, "blue {}", p.blue());
     assert_eq!(p.alpha(), 255);
 }
@@ -27,7 +31,13 @@ fn solid_background_and_alpha_blend() {
 fn translate_transform_positions_layer() {
     let mut doc = Document::new(20, 20);
     let idx = doc.add_image(solid(10, 10, sk::Color::from_rgba8(255, 0, 0, 255)));
-    doc.layers[idx].transform = Transform { x: 5.0, y: 5.0, scale: 1.0, scale_y: None, rotation_deg: 0.0 };
+    doc.layers[idx].transform = Transform {
+        x: 5.0,
+        y: 5.0,
+        scale: 1.0,
+        scale_y: None,
+        rotation_deg: 0.0,
+    };
     let out = Renderer::new().composite(&doc);
     assert_eq!(out.pixels()[4 * 20 + 4].alpha(), 0, "outside must be clear");
     assert_eq!(out.pixels()[10 * 20 + 10].red(), 255, "inside must be red");
@@ -38,9 +48,19 @@ fn translate_transform_positions_layer() {
 fn scale_transform_resizes_layer() {
     let mut doc = Document::new(20, 20);
     let idx = doc.add_image(solid(10, 10, sk::Color::from_rgba8(0, 255, 0, 255)));
-    doc.layers[idx].transform = Transform { x: 0.0, y: 0.0, scale: 0.5, scale_y: None, rotation_deg: 0.0 };
+    doc.layers[idx].transform = Transform {
+        x: 0.0,
+        y: 0.0,
+        scale: 0.5,
+        scale_y: None,
+        rotation_deg: 0.0,
+    };
     let out = Renderer::new().composite(&doc);
-    assert_eq!(out.pixels()[2 * 20 + 2].green(), 255, "scaled 5x5 covers (2,2)");
+    assert_eq!(
+        out.pixels()[2 * 20 + 2].green(),
+        255,
+        "scaled 5x5 covers (2,2)"
+    );
     assert_eq!(out.pixels()[8 * 20 + 8].alpha(), 0, "but not (8,8)");
 }
 
@@ -49,11 +69,18 @@ fn text_layer_renders_ink() {
     let mut doc = Document::new(400, 120);
     doc.add_text(
         "Chonk",
-        TextStyle { font_size: 64.0, fill: sk::Color::from_rgba8(0, 0, 0, 255), ..TextStyle::default() },
+        TextStyle {
+            font_size: 64.0,
+            fill: sk::Color::from_rgba8(0, 0, 0, 255),
+            ..TextStyle::default()
+        },
     );
     let out = Renderer::new().composite(&doc);
     let inked = out.pixels().iter().filter(|p| p.alpha() > 128).count();
-    assert!(inked > 1000, "expected substantial glyph coverage, got {inked}");
+    assert!(
+        inked > 1000,
+        "expected substantial glyph coverage, got {inked}"
+    );
 }
 
 #[test]
@@ -65,8 +92,15 @@ fn fit_box_shrinks_font() {
         fit_box: Some((300.0, 100.0)),
         ..TextStyle::default()
     };
-    let rt = r.text.render("a very long quote that will not fit at 200pt", &style).unwrap();
-    assert!(rt.font_size < 200.0, "fit_box must shrink: {}", rt.font_size);
+    let rt = r
+        .text
+        .render("a very long quote that will not fit at 200pt", &style)
+        .unwrap();
+    assert!(
+        rt.font_size < 200.0,
+        "fit_box must shrink: {}",
+        rt.font_size
+    );
     assert!(rt.pixmap.width() <= 310, "width {}", rt.pixmap.width());
     assert!(rt.pixmap.height() <= 110, "height {}", rt.pixmap.height());
 }
@@ -102,7 +136,10 @@ fn quote_card_builds_and_renders() {
     assert!(center.alpha() > 200, "center pixel should be opaque");
     // Author line sits below the quote block.
     if let chonk_core::LayerKind::Text { text, .. } = &doc.layers[1].kind {
-        assert!(text.starts_with('\u{2014}'), "author line should start with em dash");
+        assert!(
+            text.starts_with('\u{2014}'),
+            "author line should start with em dash"
+        );
     } else {
         panic!("layer 1 should be text");
     }
@@ -114,8 +151,9 @@ fn gif_roundtrip_and_animated_caption() {
     use chonk_core::filters::{Filter, apply_filter_animated};
 
     // Build a 3-frame gif: red, green, blue.
-    let frames: Vec<sk::Pixmap> =
-        [0u8, 1, 2].map(|i| solid(64, 64, sk::Color::from_rgba8(i * 100, 1, 1, 255))).to_vec();
+    let frames: Vec<sk::Pixmap> = [0u8, 1, 2]
+        .map(|i| solid(64, 64, sk::Color::from_rgba8(i * 100, 1, 1, 255)))
+        .to_vec();
     let delays = vec![80u32, 90, 100];
     let bytes = chonk_core::codecs::export_gif(&frames, &delays).unwrap();
     let mut anim = chonk_core::codecs::load_gif(&bytes).unwrap();
@@ -138,10 +176,17 @@ fn gif_roundtrip_and_animated_caption() {
     assert_eq!(out_frames.len(), 3);
     assert_eq!(out_delays.len(), 3);
     let px = |pm: &sk::Pixmap| pm.pixels()[32 * 64 + 32];
-    assert_ne!(px(&out_frames[0]), px(&out_frames[1]), "frames should differ");
+    assert_ne!(
+        px(&out_frames[0]),
+        px(&out_frames[1]),
+        "frames should differ"
+    );
     // Re-encode must still be a valid 3-frame gif.
     let bytes2 = chonk_core::codecs::export_gif(&out_frames, &out_delays).unwrap();
-    assert_eq!(chonk_core::codecs::load_gif(&bytes2).unwrap().frame_count(), 3);
+    assert_eq!(
+        chonk_core::codecs::load_gif(&bytes2).unwrap().frame_count(),
+        3
+    );
 }
 
 #[test]
@@ -173,7 +218,10 @@ fn jpeg_and_webp_export() {
 fn gradient_background_matches_stops() {
     let mut doc = Document::new(100, 10);
     doc.background = Background::LinearGradient {
-        x1: 0.0, y1: 0.0, x2: 99.0, y2: 0.0,
+        x1: 0.0,
+        y1: 0.0,
+        x2: 99.0,
+        y2: 0.0,
         stops: vec![
             (0.0, sk::Color::from_rgba8(0, 0, 0, 255)),
             (1.0, sk::Color::from_rgba8(255, 255, 255, 255)),
@@ -189,7 +237,11 @@ fn render_region_matches_full_composite_crop() {
     let mut doc = Document::new(100, 100);
     doc.background = Background::Solid(sk::Color::from_rgba8(10, 10, 10, 255));
     let idx = doc.add_image(solid(40, 40, sk::Color::from_rgba8(255, 0, 0, 255)));
-    doc.layers[idx].transform = Transform { x: 20.0, y: 20.0, ..Default::default() };
+    doc.layers[idx].transform = Transform {
+        x: 20.0,
+        y: 20.0,
+        ..Default::default()
+    };
     let mut r = Renderer::new();
     let full = r.composite(&doc);
     let region = r.render_region(&doc, 10, 10, 60, 60);
@@ -226,7 +278,8 @@ fn blur_filter_reduces_contrast() {
 fn composite_scaled_preview() {
     use chonk_core::render::Renderer;
     let mut doc = Document::new(200, 100);
-    doc.background = chonk_core::document::Background::Solid(sk::Color::from_rgba8(10, 200, 10, 255));
+    doc.background =
+        chonk_core::document::Background::Solid(sk::Color::from_rgba8(10, 200, 10, 255));
     let mut r = Renderer::new();
     let pm = r.composite_scaled(&doc, 0, 0.5);
     assert_eq!((pm.width(), pm.height()), (100, 50));
@@ -246,7 +299,10 @@ fn chonk_roundtrip() {
         y1: 0.0,
         x2: 120.0,
         y2: 80.0,
-        stops: vec![(0.0, sk::Color::from_rgba8(20, 20, 40, 255)), (1.0, sk::Color::from_rgba8(200, 60, 20, 255))],
+        stops: vec![
+            (0.0, sk::Color::from_rgba8(20, 20, 40, 255)),
+            (1.0, sk::Color::from_rgba8(200, 60, 20, 255)),
+        ],
     };
     doc.add_image(solid(40, 30, sk::Color::from_rgba8(0, 255, 0, 255)));
     doc.add_text(
@@ -299,8 +355,7 @@ fn palette_extraction_finds_dominant() {
             };
             let c8 = c.to_color_u8();
             pm.pixels_mut()[y * 64 + x] =
-                sk::PremultipliedColorU8::from_rgba(c8.red(), c8.green(), c8.blue(), 255)
-                    .unwrap();
+                sk::PremultipliedColorU8::from_rgba(c8.red(), c8.green(), c8.blue(), 255).unwrap();
         }
     }
     let pal = palette::extract(&pm, 4);
@@ -314,9 +369,18 @@ fn palette_extraction_finds_dominant() {
     };
     let (gr, gg, gb) = u8(pal[0]);
     let dom = pal[0];
-    assert!(gg > 150 && gr < 100, "dominant should be green, got {dom:?}");
+    assert!(
+        gg > 150 && gr < 100,
+        "dominant should be green, got {dom:?}"
+    );
     let _ = gb;
-    assert!(pal.iter().any(|c| { let (r, _, b) = u8(*c); r > 150 && b > 150 }), "magenta bucket present");
+    assert!(
+        pal.iter().any(|c| {
+            let (r, _, b) = u8(*c);
+            r > 150 && b > 150
+        }),
+        "magenta bucket present"
+    );
     // best_contrast against a dark bg picks a bright color.
     let bg = sk::Color::from_rgba8(10, 10, 10, 255);
     let best = palette::best_contrast(&pal, bg).unwrap();
@@ -331,9 +395,15 @@ fn template_slots_roundtrip_and_fill() {
     let mut doc = Document::new(300, 200);
     doc.add_image(solid(300, 200, sk::Color::from_rgba8(30, 30, 30, 255)));
     let t = doc.add_text("placeholder", TextStyle::default());
-    t.slot = Some(Slot { name: "caption".into(), kind: SlotKind::Text });
+    t.slot = Some(Slot {
+        name: "caption".into(),
+        kind: SlotKind::Text,
+    });
     let img_idx = doc.add_image(solid(100, 80, sk::Color::from_rgba8(255, 0, 0, 255)));
-    doc.layers[img_idx].slot = Some(Slot { name: "avatar".into(), kind: SlotKind::Image });
+    doc.layers[img_idx].slot = Some(Slot {
+        name: "avatar".into(),
+        kind: SlotKind::Image,
+    });
 
     // Slots survive a .chonk roundtrip.
     let text = chonk_core::save::to_json(&doc).unwrap();
@@ -342,7 +412,11 @@ fn template_slots_roundtrip_and_fill() {
 
     // Fill by name.
     assert!(template::fill_text(&mut doc2, "caption", "real words"));
-    assert!(template::fill_image(&mut doc2, "avatar", &solid(50, 40, sk::Color::from_rgba8(0, 255, 0, 255))));
+    assert!(template::fill_image(
+        &mut doc2,
+        "avatar",
+        &solid(50, 40, sk::Color::from_rgba8(0, 255, 0, 255))
+    ));
     assert!(!template::fill_text(&mut doc2, "nope", "x"));
     // Image slot kept its display size (scaled, not swapped raw).
     for l in &doc2.layers {
@@ -351,7 +425,10 @@ fn template_slots_roundtrip_and_fill() {
                 assert_eq!((pixmap.width(), pixmap.height()), (100, 80));
                 // Scaled, not clipped: bottom-right corner must be green.
                 let p = pixmap.pixels()[79 * 100 + 99];
-                assert!(p.green() > 150, "fill must scale to the slot box, corner={p:?}");
+                assert!(
+                    p.green() > 150,
+                    "fill must scale to the slot box, corner={p:?}"
+                );
             }
         }
     }
@@ -370,8 +447,7 @@ fn deep_fry_changes_pixels_and_keeps_size() {
             let c = sk::Color::from_rgba8((x * 2) as u8, (y * 2) as u8, ((x + y) * 2) as u8, 255);
             let c8 = c.to_color_u8();
             pm.pixels_mut()[y * 128 + x] =
-                sk::PremultipliedColorU8::from_rgba(c8.red(), c8.green(), c8.blue(), 255)
-                    .unwrap();
+                sk::PremultipliedColorU8::from_rgba(c8.red(), c8.green(), c8.blue(), 255).unwrap();
         }
     }
     let fried = fry::fry(&pm, &FRY_HEAVY);
@@ -461,7 +537,10 @@ fn text_edit_perf_realistic() {
     for px in photo.pixels_mut().iter_mut() {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
         *px = sk::PremultipliedColorU8::from_rgba(
-            (seed >> 16) as u8, (seed >> 8) as u8, seed as u8, 255,
+            (seed >> 16) as u8,
+            (seed >> 8) as u8,
+            seed as u8,
+            255,
         )
         .unwrap();
     }
@@ -492,8 +571,8 @@ fn text_edit_perf_realistic() {
 #[test]
 #[ignore] // perf breakdown #3: fit_box auto-fit captions (quote text)
 fn text_edit_perf_fitbox() {
-    use chonk_core::text::TextEngine;
     use chonk_core::TextStyle;
+    use chonk_core::text::TextEngine;
     let base = "when the meme opens in a single frame";
     for &size in &[72.0f32, 300.0] {
         let style = TextStyle {
@@ -530,7 +609,13 @@ fn text_edit_perf_region() {
     let mut seed: u32 = 1;
     for px in photo.pixels_mut().iter_mut() {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        *px = sk::PremultipliedColorU8::from_rgba((seed >> 16) as u8, (seed >> 8) as u8, seed as u8, 255).unwrap();
+        *px = sk::PremultipliedColorU8::from_rgba(
+            (seed >> 16) as u8,
+            (seed >> 8) as u8,
+            seed as u8,
+            255,
+        )
+        .unwrap();
     }
     doc.add_image(photo);
     doc.add_text("when the meme opens in a single frame", style.clone());
@@ -561,8 +646,8 @@ fn text_edit_perf_region() {
 #[test]
 #[ignore] // perf breakdown #5: layout_size vs raster for big text
 fn layout_size_perf() {
-    use chonk_core::text::TextEngine;
     use chonk_core::TextStyle;
+    use chonk_core::text::TextEngine;
     let big = "when the meme editor lays out a really long caption that wraps across many lines of a large font size and keeps going and going and going further still to stress the layout path completely";
     for &size in &[72.0f32, 300.0] {
         let style = TextStyle {
@@ -591,7 +676,7 @@ fn layout_size_perf() {
 
 #[test]
 fn smart_text_contrast_placement_wrap() {
-    use chonk_core::smart::{best_placement, balanced_wrap, suggest_colors, region_stats};
+    use chonk_core::smart::{balanced_wrap, best_placement, region_stats, suggest_colors};
     use chonk_core::text::TextEngine;
     use chonk_core::{Document, LayerKind, Renderer, TextStyle};
 
@@ -613,7 +698,10 @@ fn smart_text_contrast_placement_wrap() {
     let s_bright = region_stats(&bright, 0, 0, 200, 200);
     let (fill2, _) = suggest_colors(s_bright, 72.0);
     assert!(fill2.red() < 0.2, "bright calm bg needs dark fill");
-    assert!(s_bright.edge_energy < s_dark.edge_energy, "busy > calm edges");
+    assert!(
+        s_bright.edge_energy < s_dark.edge_energy,
+        "busy > calm edges"
+    );
 
     // --- placement: busy left half, flat right half -> caption lands right.
     let mut doc = Document::new(1080, 1080);
@@ -624,7 +712,10 @@ fn smart_text_contrast_placement_wrap() {
         if x < 540 {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
             *p = sk::PremultipliedColorU8::from_rgba(
-                (seed >> 16) as u8, (seed >> 8) as u8, seed as u8, 255,
+                (seed >> 16) as u8,
+                (seed >> 8) as u8,
+                seed as u8,
+                255,
             )
             .unwrap();
         } else {
@@ -635,7 +726,10 @@ fn smart_text_contrast_placement_wrap() {
     doc.add_text("caption to place", TextStyle::default());
     let mut r = Renderer::new();
     let (x, y) = best_placement(&mut r, &doc, 1, 500.0, 200.0).unwrap();
-    assert!(x > 540.0, "caption should land on the flat right half, got x={x}");
+    assert!(
+        x > 540.0,
+        "caption should land on the flat right half, got x={x}"
+    );
     assert!(y + 200.0 <= 1080.0);
 
     // Regression: a caption smaller than two grid cells used to truncate
@@ -671,7 +765,10 @@ fn smart_text_contrast_placement_wrap() {
         wrapped.split_whitespace().collect::<Vec<_>>().len(),
         text.split_whitespace().count()
     );
-    let _ = LayerKind::Text { text: String::new(), style };
+    let _ = LayerKind::Text {
+        text: String::new(),
+        style,
+    };
 }
 
 #[test]
@@ -701,18 +798,38 @@ fn bubble_render_and_roundtrip() {
         fill: sk::Color::from_rgba8(0, 0, 0, 255),
         ..TextStyle::default()
     };
-    doc.add_bubble("hello there", style.clone(), BubbleKind::Speech, 400.0, 200.0, (120.0, 300.0));
-    doc.add_bubble("hmm", style.clone(), BubbleKind::Thought, 200.0, 160.0, (60.0, 260.0));
+    doc.add_bubble(
+        "hello there",
+        style.clone(),
+        BubbleKind::Speech,
+        400.0,
+        200.0,
+        (120.0, 300.0),
+    );
+    doc.add_bubble(
+        "hmm",
+        style.clone(),
+        BubbleKind::Thought,
+        200.0,
+        160.0,
+        (60.0, 260.0),
+    );
     doc.add_bubble("NO", style, BubbleKind::Shout, 260.0, 180.0, (80.0, 280.0));
     let out = Renderer::new().composite(&doc);
     // White bubble body must appear over the dark background.
-    let white = (0..out.width()).step_by(7).filter(|x| {
-        (0..out.height()).step_by(7).any(|y| {
-            let p = out.pixel(*x, y).unwrap();
-            p.red() > 240 && p.green() > 240 && p.blue() > 240
+    let white = (0..out.width())
+        .step_by(7)
+        .filter(|x| {
+            (0..out.height()).step_by(7).any(|y| {
+                let p = out.pixel(*x, y).unwrap();
+                p.red() > 240 && p.green() > 240 && p.blue() > 240
+            })
         })
-    }).count();
-    assert!(white > 50, "expected white bubble pixels, got {white} sample columns");
+        .count();
+    assert!(
+        white > 50,
+        "expected white bubble pixels, got {white} sample columns"
+    );
 
     // .chonk roundtrip preserves bubble geometry.
     let path = std::path::Path::new("/tmp/chonk-bubble-test.chonk");
@@ -720,7 +837,14 @@ fn bubble_render_and_roundtrip() {
     let doc2 = chonk_core::save::load_chonk(path).unwrap();
     assert_eq!(doc2.layers.len(), 3);
     match &doc2.layers[0].kind {
-        LayerKind::Bubble { text, kind, w, h, tail, .. } => {
+        LayerKind::Bubble {
+            text,
+            kind,
+            w,
+            h,
+            tail,
+            ..
+        } => {
             assert_eq!(text, "hello there");
             assert_eq!(*kind, BubbleKind::Speech);
             assert_eq!((*w, *h), (400.0, 200.0));
@@ -739,7 +863,6 @@ fn image_slot_fill_adopts_aspect() {
     doc.layers[0].slot = Some(Slot {
         name: "photo".into(),
         kind: SlotKind::Image,
-
     });
     // A tall portrait into a wide slot: CONTAIN-fit, centered, aspect kept.
     // Box 900x700, image 400x800 -> scale 0.875 (height-limited),
@@ -762,7 +885,10 @@ fn image_slot_fill_adopts_aspect() {
     let wide = sk::Pixmap::new(800, 400).unwrap();
     assert!(template::fill_image_fit(&mut doc, "photo", &wide));
     let l = &doc.layers[0];
-    assert!((l.transform.scale - 1.125).abs() < 0.001, "fits original box");
+    assert!(
+        (l.transform.scale - 1.125).abs() < 0.001,
+        "fits original box"
+    );
     // Roundtrip keeps the non-uniform case too.
     doc.layers[0].transform.scale_y = Some(3.0);
     let path = std::env::temp_dir().join("chonk-scale-y-test.chonk");
@@ -777,8 +903,20 @@ fn image_slot_fill_adopts_aspect() {
 fn arrow_render_and_roundtrip() {
     use chonk_core::{ArrowKind, arrow};
     let mut doc = Document::new(800, 600);
-    doc.add_arrow(ArrowKind::Straight, (50.0, 50.0), (400.0, 300.0), 10.0, (220, 38, 38, 255));
-    doc.add_arrow(ArrowKind::Curved, (600.0, 100.0), (200.0, 500.0), 14.0, (245, 245, 245, 255));
+    doc.add_arrow(
+        ArrowKind::Straight,
+        (50.0, 50.0),
+        (400.0, 300.0),
+        10.0,
+        (220, 38, 38, 255),
+    );
+    doc.add_arrow(
+        ArrowKind::Curved,
+        (600.0, 100.0),
+        (200.0, 500.0),
+        14.0,
+        (245, 245, 245, 255),
+    );
     let mut r = chonk_core::Renderer::new();
     let out = r.composite(&doc);
 
@@ -786,17 +924,30 @@ fn arrow_render_and_roundtrip() {
     // beyond the tip along the shaft direction stays transparent.
     let out2 = {
         let mut d2 = Document::new(800, 600);
-        d2.add_arrow(ArrowKind::Straight, (100.0, 300.0), (400.0, 300.0), 10.0, (220, 38, 38, 255));
+        d2.add_arrow(
+            ArrowKind::Straight,
+            (100.0, 300.0),
+            (400.0, 300.0),
+            10.0,
+            (220, 38, 38, 255),
+        );
         r.composite(&d2)
     };
     // Head interior (5px back from the tip) is red; one px past the tip
     // is clear (the old round shaft cap used to bleed through here).
     let c = out2.pixel(395, 300).expect("pixel");
-    assert!(c.red() > 150 && c.green() < 90, "head interior is red: {c:?}");
-    assert!(out2.pixel(402, 300).is_none_or(|c| c.alpha() == 0), "nothing past the tip");
+    assert!(
+        c.red() > 150 && c.green() < 90,
+        "head interior is red: {c:?}"
+    );
+    assert!(
+        out2.pixel(402, 300).is_none_or(|c| c.alpha() == 0),
+        "nothing past the tip"
+    );
     // Offset contract mirrors bounds.
     let dc = arrow::default_ctrl(50.0, 50.0, 400.0, 300.0);
-    let (minx, miny, w, h) = arrow::arrow_bounds(ArrowKind::Straight, 50.0, 50.0, 400.0, 300.0, dc, 10.0);
+    let (minx, miny, w, h) =
+        arrow::arrow_bounds(ArrowKind::Straight, 50.0, 50.0, 400.0, 300.0, dc, 10.0);
     let off = arrow::arrow_offset(ArrowKind::Straight, 50.0, 50.0, 400.0, 300.0, dc, 10.0);
     assert!((off.0 - minx).abs() < 0.01 && (off.1 - miny).abs() < 0.01);
     assert!(w > 350.0 && h > 250.0);
@@ -805,7 +956,14 @@ fn arrow_render_and_roundtrip() {
     chonk_core::save::save_chonk(&doc, &path).unwrap();
     let back = chonk_core::save::load_chonk(&path).unwrap();
     assert_eq!(back.layers.len(), 2);
-    if let LayerKind::Arrow { kind, x2, width, rgba, .. } = &back.layers[1].kind {
+    if let LayerKind::Arrow {
+        kind,
+        x2,
+        width,
+        rgba,
+        ..
+    } = &back.layers[1].kind
+    {
         assert_eq!(*kind, ArrowKind::Curved);
         assert!((*x2 - 200.0).abs() < 0.01);
         assert!((*width - 14.0).abs() < 0.01);
@@ -815,7 +973,6 @@ fn arrow_render_and_roundtrip() {
     }
     std::fs::remove_file(&path).ok();
 }
-
 
 // ---------------------------------------------------------------- faces
 
@@ -831,7 +988,13 @@ fn synthetic_face(w: u32, h: u32) -> image::DynamicImage {
     let p = b.finish().unwrap();
     let mut paint = sk::Paint::default();
     paint.set_color_rgba8(225, 200, 175, 255);
-    pm.fill_path(&p, &paint, sk::FillRule::Winding, sk::Transform::default(), None);
+    pm.fill_path(
+        &p,
+        &paint,
+        sk::FillRule::Winding,
+        sk::Transform::default(),
+        None,
+    );
     let mut b2 = sk::PathBuilder::new();
     b2.push_rect(sk::Rect::from_xywh(cx - r * 0.7, cy - r * 0.35, r * 1.4, r * 0.22).unwrap());
     b2.push_oval(sk::Rect::from_xywh(cx - r * 0.55, cy - r * 0.28, r * 0.3, r * 0.2).unwrap());
@@ -839,14 +1002,26 @@ fn synthetic_face(w: u32, h: u32) -> image::DynamicImage {
     if let Some(p2) = b2.finish() {
         let mut dp = sk::Paint::default();
         dp.set_color_rgba8(40, 35, 30, 255);
-        pm.fill_path(&p2, &dp, sk::FillRule::Winding, sk::Transform::default(), None);
+        pm.fill_path(
+            &p2,
+            &dp,
+            sk::FillRule::Winding,
+            sk::Transform::default(),
+            None,
+        );
     }
     let mut b3 = sk::PathBuilder::new();
     b3.push_rect(sk::Rect::from_xywh(cx - r * 0.3, cy + r * 0.5, r * 0.6, r * 0.12).unwrap());
     if let Some(p3) = b3.finish() {
         let mut dp = sk::Paint::default();
         dp.set_color_rgba8(90, 50, 45, 255);
-        pm.fill_path(&p3, &dp, sk::FillRule::Winding, sk::Transform::default(), None);
+        pm.fill_path(
+            &p3,
+            &dp,
+            sk::FillRule::Winding,
+            sk::Transform::default(),
+            None,
+        );
     }
     let buf = image::RgbaImage::from_raw(pm.width(), pm.height(), pm.data().to_vec()).unwrap();
     image::DynamicImage::ImageRgba8(buf)
@@ -857,20 +1032,30 @@ fn tail_base_anchors_on_the_exit_edge() {
     let (w, h, r) = (300.0f32, 200.0, 36.0);
     // Tip above the box: base on the TOP edge, not spiking through the body.
     let (b1, b2) = chonk_core::bubble::tail_base(w, h, r, (150.0, -60.0), w * 0.18);
-    assert!(b1.1 < h * 0.5 && b2.1 < h * 0.5, "upward tail base not on top edge: {b1:?} {b2:?}");
+    assert!(
+        b1.1 < h * 0.5 && b2.1 < h * 0.5,
+        "upward tail base not on top edge: {b1:?} {b2:?}"
+    );
     // Tip below: the classic bottom edge.
     let (b1, b2) = chonk_core::bubble::tail_base(w, h, r, (90.0, 270.0), w * 0.18);
-    assert!(b1.1 > h * 0.5 && b2.1 > h * 0.5, "downward tail base not on bottom edge");
+    assert!(
+        b1.1 > h * 0.5 && b2.1 > h * 0.5,
+        "downward tail base not on bottom edge"
+    );
     // Tip to the left: left edge.
     let (b1, b2) = chonk_core::bubble::tail_base(w, h, r, (-60.0, 100.0), w * 0.18);
-    assert!(b1.0 < w * 0.5 && b2.0 < w * 0.5, "leftward tail base not on left edge");
+    assert!(
+        b1.0 < w * 0.5 && b2.0 < w * 0.5,
+        "leftward tail base not on left edge"
+    );
 }
 
 #[test]
 fn aim_bubble_points_at_face_and_dodges_it() {
     let faces = [(400.0f32, 400.0, 200.0, 200.0)];
     // Bubble placed right on top of the face.
-    let (bx, by, tail) = chonk_core::bubble::aim_bubble(350.0, 350.0, 300.0, 200.0, &faces, 1000.0, 1000.0).unwrap();
+    let (bx, by, tail) =
+        chonk_core::bubble::aim_bubble(350.0, 350.0, 300.0, 200.0, &faces, 1000.0, 1000.0).unwrap();
     // Body no longer overlaps the face rect.
     let ox = (bx + 300.0).min(600.0) - bx.max(400.0);
     let oy = (by + 200.0).min(600.0) - by.max(400.0);
@@ -887,20 +1072,27 @@ fn aim_bubble_points_at_face_and_dodges_it() {
     let tip = (bx + tail.0, by + tail.1);
     let d = (tip.0 - bc.0, tip.1 - bc.1);
     let f = (500.0 - bc.0, 500.0 - bc.1);
-    assert!(d.0 * f.0 + d.1 * f.1 > 0.0, "tail points away from the face");
+    assert!(
+        d.0 * f.0 + d.1 * f.1 > 0.0,
+        "tail points away from the face"
+    );
 }
 
 #[test]
 fn aim_bubble_does_not_move_a_clear_bubble() {
     let faces = [(100.0f32, 100.0, 80.0, 80.0)];
     // Already clear of the face: the body must not move, only the tail.
-    let (bx, by, tail) = chonk_core::bubble::aim_bubble(600.0, 600.0, 200.0, 100.0, &faces, 1000.0, 1000.0).unwrap();
+    let (bx, by, tail) =
+        chonk_core::bubble::aim_bubble(600.0, 600.0, 200.0, 100.0, &faces, 1000.0, 1000.0).unwrap();
     assert_eq!((bx, by), (600.0, 600.0));
     let bc = (bx + 100.0, by + 50.0);
     let tip = (bx + tail.0, by + tail.1);
     let d = (tip.0 - bc.0, tip.1 - bc.1);
     let f = (140.0 - bc.0, 140.0 - bc.1);
-    assert!(d.0 * f.0 + d.1 * f.1 > 0.0, "tail points away from the face");
+    assert!(
+        d.0 * f.0 + d.1 * f.1 > 0.0,
+        "tail points away from the face"
+    );
 }
 
 #[test]
@@ -927,7 +1119,10 @@ fn detects_synthetic_face() {
     // eyes are not photo-like enough for the eye cascade (see
     // eye_verification_rejects_face_without_detectable_eyes).
     let img = synthetic_face(160, 160);
-    let p = chonk_core::face::Params { verify_eyes: false, ..Default::default() };
+    let p = chonk_core::face::Params {
+        verify_eyes: false,
+        ..Default::default()
+    };
     let faces = chonk_core::face::detect_faces_with(&img, 640, &p);
     assert!(!faces.is_empty(), "cascade must find the drawn face");
     let f = &faces[0];
@@ -945,7 +1140,10 @@ fn eye_verification_rejects_face_without_detectable_eyes() {
     // This is what kills face-shaped false positives on busy patterns.
     let img = synthetic_face(160, 160);
     let faces = chonk_core::face::detect_faces(&img, 640);
-    assert!(faces.is_empty(), "eye verification should reject the cartoon face: {faces:?}");
+    assert!(
+        faces.is_empty(),
+        "eye verification should reject the cartoon face: {faces:?}"
+    );
 }
 
 #[test]
@@ -954,7 +1152,10 @@ fn no_faces_on_flat_or_structured_non_faces() {
     // Flat gray: zero variance everywhere.
     let flat_buf = image::RgbaImage::from_pixel(160, 160, image::Rgba([150, 150, 150, 255]));
     let flat = image::DynamicImage::ImageRgba8(flat_buf);
-    assert!(chonk_core::face::detect_faces(&flat, 640).is_empty(), "flat gray must yield nothing");
+    assert!(
+        chonk_core::face::detect_faces(&flat, 640).is_empty(),
+        "flat gray must yield nothing"
+    );
     // Checkerboard: strong edges, no face structure.
     let mut pm = sk::Pixmap::new(160, 160).unwrap();
     for y in 0..160 / 20 {
@@ -969,13 +1170,22 @@ fn no_faces_on_flat_or_structured_non_faces() {
             if let Some(p) = b.finish() {
                 let mut paint = sk::Paint::default();
                 paint.set_color(c);
-                pm.fill_path(&p, &paint, sk::FillRule::Winding, sk::Transform::default(), None);
+                pm.fill_path(
+                    &p,
+                    &paint,
+                    sk::FillRule::Winding,
+                    sk::Transform::default(),
+                    None,
+                );
             }
         }
     }
     let buf = image::RgbaImage::from_raw(pm.width(), pm.height(), pm.data().to_vec()).unwrap();
     let board = image::DynamicImage::ImageRgba8(buf);
-    assert!(chonk_core::face::detect_faces(&board, 640).is_empty(), "checkerboard must yield nothing");
+    assert!(
+        chonk_core::face::detect_faces(&board, 640).is_empty(),
+        "checkerboard must yield nothing"
+    );
 }
 
 #[test]
@@ -992,7 +1202,14 @@ fn dirty_region_patch_covers_bubble_tail_overhang() {
         fill: sk::Color::from_rgba8(0, 0, 0, 255),
         ..TextStyle::default()
     };
-    doc.add_bubble("hi", style, BubbleKind::Speech, 200.0, 120.0, (300.0, 350.0));
+    doc.add_bubble(
+        "hi",
+        style,
+        BubbleKind::Speech,
+        200.0,
+        120.0,
+        (300.0, 350.0),
+    );
     let bl = doc.layers.len() - 1;
     doc.layers[bl].transform.x = 100.0;
     doc.layers[bl].transform.y = 80.0;
@@ -1029,15 +1246,26 @@ fn dirty_region_patch_covers_bubble_tail_overhang() {
 
     // Box-only rect (the bug): the vacated tail survives.
     let box_only = patch(&mut r, &base, (100.0, 80.0, 400.0 + 200.0, 80.0 + 120.0));
-    assert!(is_bubble(&box_only, probe.0, probe.1), "box-only rect must reproduce the smear (guards the fix's premise)");
+    assert!(
+        is_bubble(&box_only, probe.0, probe.1),
+        "box-only rect must reproduce the smear (guards the fix's premise)"
+    );
 
     // Sprite rect at both positions (the fix): clean.
     let a = sprite(100.0, 80.0);
     let b = sprite(400.0, 80.0);
     let union = (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3));
     let fixed = patch(&mut r, &base, union);
-    assert!(!is_bubble(&fixed, probe.0, probe.1), "vacated tail must be background after a sprite-rect patch");
-    assert!((300u32..720).flat_map(|x| (210u32..440).map(move |y| (x, y))).any(|(x, y)| is_bubble(&fixed, x, y)), "the tail must still be painted at its NEW position");
+    assert!(
+        !is_bubble(&fixed, probe.0, probe.1),
+        "vacated tail must be background after a sprite-rect patch"
+    );
+    assert!(
+        (300u32..720)
+            .flat_map(|x| (210u32..440).map(move |y| (x, y)))
+            .any(|(x, y)| is_bubble(&fixed, x, y)),
+        "the tail must still be painted at its NEW position"
+    );
 }
 
 #[test]

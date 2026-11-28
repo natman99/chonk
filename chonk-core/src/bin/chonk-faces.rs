@@ -32,7 +32,10 @@ fn main() -> ExitCode {
     }
     if let Some(spec) = args.iter().find_map(|a| a.strip_prefix("--eyes=")) {
         // Eye-cascade diagnostic: --eyes=x,y,w,h[,maxsize[,stride]]
-        let nums: Vec<i32> = spec.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+        let nums: Vec<i32> = spec
+            .split(',')
+            .filter_map(|v| v.trim().parse().ok())
+            .collect();
         if nums.len() < 4 {
             eprintln!("--eyes=x,y,w,h[,maxsize[,stride]]");
             return ExitCode::FAILURE;
@@ -53,7 +56,10 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if let Some(spec) = args.iter().find_map(|a| a.strip_prefix("--probe=")) {
-        let nums: Vec<i32> = spec.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+        let nums: Vec<i32> = spec
+            .split(',')
+            .filter_map(|v| v.trim().parse().ok())
+            .collect();
         if nums.len() != 3 {
             eprintln!("--probe=x,y,size");
             return ExitCode::FAILURE;
@@ -62,15 +68,27 @@ fn main() -> ExitCode {
             .iter()
             .enumerate()
         {
-            println!("stage {:2}: sum {sum:9.4}  thr {thr:9.4}  {}", i + 1, if sum >= thr { "PASS" } else { "fail" });
+            println!(
+                "stage {:2}: sum {sum:9.4}  thr {thr:9.4}  {}",
+                i + 1,
+                if sum >= thr { "PASS" } else { "fail" }
+            );
         }
         return ExitCode::SUCCESS;
     }
     let mut params = chonk_core::face::Params::default();
-    if let Some(v) = args.iter().find_map(|a| a.strip_prefix("--stride=")).and_then(|v| v.parse::<i32>().ok()) {
+    if let Some(v) = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--stride="))
+        .and_then(|v| v.parse::<i32>().ok())
+    {
         params.stride = v;
     }
-    if let Some(v) = args.iter().find_map(|a| a.strip_prefix("--minn=")).and_then(|v| v.parse::<i32>().ok()) {
+    if let Some(v) = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--minn="))
+        .and_then(|v| v.parse::<i32>().ok())
+    {
         params.min_neighbors = v;
     }
     if args.iter().any(|a| a == "--no-eyes") {
@@ -80,7 +98,10 @@ fn main() -> ExitCode {
     let ms = t0.elapsed().as_millis();
     println!("{} face(s) in {ms} ms (dim={max_dim})", faces.len());
     for f in &faces {
-        println!("  x={:.0} y={:.0} w={:.0} h={:.0} score={:.2}", f.x, f.y, f.w, f.h, f.score);
+        println!(
+            "  x={:.0} y={:.0} w={:.0} h={:.0} score={:.2}",
+            f.x, f.y, f.w, f.h, f.score
+        );
     }
     if draw {
         let mut rgb = img.to_rgba8();

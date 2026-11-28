@@ -15,12 +15,25 @@ fn main() {
             sk::GradientStop::new(1.0, sk::Color::from_rgba8(30, 60, 90, 255)),
         ];
         let mut paint = sk::Paint::default();
-        if let Some(sh) =
-            sk::LinearGradient::new(sk::Point { x: 0.0, y: 0.0 }, sk::Point { x: 0.0, y: h as f32 }, stops, sk::SpreadMode::Pad, sk::Transform::default())
-        {
+        if let Some(sh) = sk::LinearGradient::new(
+            sk::Point { x: 0.0, y: 0.0 },
+            sk::Point {
+                x: 0.0,
+                y: h as f32,
+            },
+            stops,
+            sk::SpreadMode::Pad,
+            sk::Transform::default(),
+        ) {
             paint.shader = sh;
             let rect = sk::Rect::from_xywh(0.0, 0.0, w as f32, h as f32).unwrap();
-            pm.fill_path(&sk::PathBuilder::from_rect(rect), &paint, sk::FillRule::Winding, sk::Transform::default(), None);
+            pm.fill_path(
+                &sk::PathBuilder::from_rect(rect),
+                &paint,
+                sk::FillRule::Winding,
+                sk::Transform::default(),
+                None,
+            );
         }
         // ball: horizontal sweep, |sine| bounce
         let t = i as f32 / n as f32;
@@ -30,7 +43,13 @@ fn main() {
         pb.push_circle(x, y, 22.0);
         let mut bp = sk::Paint::default();
         bp.set_color_rgba8(255, 210, 40, 255);
-        pm.fill_path(&pb.finish().unwrap(), &bp, sk::FillRule::Winding, sk::Transform::default(), None);
+        pm.fill_path(
+            &pb.finish().unwrap(),
+            &bp,
+            sk::FillRule::Winding,
+            sk::Transform::default(),
+            None,
+        );
         frames.push(pm);
     }
     let delays = vec![80u32; n];

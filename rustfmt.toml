@@ -1,0 +1,4 @@
+# The repo is rustfmt-clean: run `cargo fmt --all` before every commit.
+# Pinned so a rustfmt default change can't reshuffle the whole tree later.
+edition = "2024"
+max_width = 100

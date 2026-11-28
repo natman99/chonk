@@ -8,5 +8,10 @@ fn main() {
     let pm = Renderer::new().composite(&doc);
     std::fs::write("/tmp/composited.png", export_png(&pm).unwrap()).unwrap();
     let p = pm.pixels()[(400 * 1080 + 300) as usize]; // hair area
-    println!("composited hair pixel: ({}, {}, {})", p.red(), p.green(), p.blue());
+    println!(
+        "composited hair pixel: ({}, {}, {})",
+        p.red(),
+        p.green(),
+        p.blue()
+    );
 }

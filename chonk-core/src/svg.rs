@@ -15,10 +15,7 @@ pub fn render(tree: &usvg::Tree) -> sk::Pixmap {
     let w = size.width().ceil().max(1.0) as u32;
     let h = size.height().ceil().max(1.0) as u32;
     let mut pm = sk::Pixmap::new(w, h).expect("non-zero pixmap");
-    let scale = sk::Transform::from_scale(
-        w as f32 / size.width(),
-        h as f32 / size.height(),
-    );
+    let scale = sk::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height());
     resvg::render(tree, scale, &mut pm.as_mut());
     pm
 }

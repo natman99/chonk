@@ -29,7 +29,12 @@ pub fn pixelate(pm: &sk::Pixmap, factor: u32) -> sk::Pixmap {
         (pm.height() / factor).max(1),
         image::imageops::FilterType::Nearest,
     );
-    let big = image::imageops::resize(&small, pm.width(), pm.height(), image::imageops::FilterType::Nearest);
+    let big = image::imageops::resize(
+        &small,
+        pm.width(),
+        pm.height(),
+        image::imageops::FilterType::Nearest,
+    );
     rgba_to_pixmap(&big)
 }
 

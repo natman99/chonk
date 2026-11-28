@@ -1,8 +1,8 @@
 use chonk_core::bubble::BubbleKind;
-use std::path::Path;
-use tiny_skia as sk;
 use chonk_core::save::save_chonk;
 use chonk_core::{Document, TextStyle};
+use std::path::Path;
+use tiny_skia as sk;
 
 fn main() {
     let mut doc = Document::new(1080, 1080);

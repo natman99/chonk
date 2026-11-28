@@ -97,7 +97,9 @@ pub fn quote_document(engine: &mut TextEngine, spec: &QuoteSpec) -> Document {
         ..Default::default()
     };
 
-    let q = engine.render(&spec.text, &quote_style).expect("quote text renders");
+    let q = engine
+        .render(&spec.text, &quote_style)
+        .expect("quote text renders");
     let author = if spec.author.trim().is_empty() {
         None
     } else {
@@ -106,12 +108,17 @@ pub fn quote_document(engine: &mut TextEngine, spec: &QuoteSpec) -> Document {
 
     let gap = q.font_size * 0.5;
     let total_h = q.pixmap.height() as f32
-        + author.as_ref().map_or(0.0, |a| gap + a.pixmap.height() as f32);
+        + author
+            .as_ref()
+            .map_or(0.0, |a| gap + a.pixmap.height() as f32);
     let top = (h - total_h) / 2.0;
 
     let l = doc.add_text(spec.text.clone(), quote_style);
-    l.transform =
-        Transform { x: (w - q.pixmap.width() as f32) / 2.0, y: top, ..Default::default() };
+    l.transform = Transform {
+        x: (w - q.pixmap.width() as f32) / 2.0,
+        y: top,
+        ..Default::default()
+    };
     if let Some(a) = author {
         let l = doc.add_text(format!("\u{2014} {}", spec.author), author_style);
         l.transform = Transform {

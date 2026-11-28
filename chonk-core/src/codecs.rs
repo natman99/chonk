@@ -23,7 +23,8 @@ pub fn premultiply(img: &image::RgbaImage) -> sk::Pixmap {
         buf[o + 2] = ((b as u32 * a as u32 + 127) / 255) as u8;
         buf[o + 3] = a;
     }
-    sk::Pixmap::from_vec(buf, sk::IntSize::from_wh(w, h).expect("non-zero image")).expect("buffer sized to pixmap")
+    sk::Pixmap::from_vec(buf, sk::IntSize::from_wh(w, h).expect("non-zero image"))
+        .expect("buffer sized to pixmap")
 }
 
 /// Premultiplied Pixmap -> straight-alpha RgbaImage.
@@ -53,16 +54,23 @@ pub fn pixmap_to_rgba(pm: &sk::Pixmap) -> image::RgbaImage {
 
 pub fn rgba_to_pixmap(img: &image::RgbaImage) -> sk::Pixmap {
     let (w, h) = img.dimensions();
-    sk::Pixmap::from_vec(img.as_raw().clone(), sk::IntSize::from_wh(w, h).expect("non-zero image"))
-        .expect("buffer sized to pixmap")
+    sk::Pixmap::from_vec(
+        img.as_raw().clone(),
+        sk::IntSize::from_wh(w, h).expect("non-zero image"),
+    )
+    .expect("buffer sized to pixmap")
 }
 
 pub fn export_png(pm: &sk::Pixmap) -> Result<Vec<u8>, image::ImageError> {
     use image::ImageEncoder as _;
     let straight = unpremultiply(pm);
     let mut out = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut out)
-        .write_image(straight.as_raw(), pm.width(), pm.height(), image::ExtendedColorType::Rgba8)?;
+    image::codecs::png::PngEncoder::new(&mut out).write_image(
+        straight.as_raw(),
+        pm.width(),
+        pm.height(),
+        image::ExtendedColorType::Rgba8,
+    )?;
     Ok(out)
 }
 
@@ -77,8 +85,12 @@ pub fn export_jpeg(pm: &sk::Pixmap, quality: u8) -> Result<Vec<u8>, image::Image
         rgb.push(px.blue() + inv);
     }
     let mut out = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
-        .write_image(&rgb, pm.width(), pm.height(), image::ExtendedColorType::Rgb8)?;
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality).write_image(
+        &rgb,
+        pm.width(),
+        pm.height(),
+        image::ExtendedColorType::Rgb8,
+    )?;
     Ok(out)
 }
 
@@ -88,10 +100,13 @@ pub fn export_webp(pm: &sk::Pixmap) -> Result<Vec<u8>, image::ImageError> {
     let straight = unpremultiply(pm);
     let mut out = Vec::new();
     image_webp::WebPEncoder::new(&mut out)
-        .encode(straight.as_raw(), pm.width(), pm.height(), image_webp::ColorType::Rgba8)
-        .map_err(|e| {
-            image::ImageError::from(std::io::Error::other(e.to_string()))
-        })?;
+        .encode(
+            straight.as_raw(),
+            pm.width(),
+            pm.height(),
+            image_webp::ColorType::Rgba8,
+        )
+        .map_err(|e| image::ImageError::from(std::io::Error::other(e.to_string())))?;
     Ok(out)
 }
 
@@ -108,15 +123,15 @@ pub fn load_gif(bytes: &[u8]) -> Result<crate::document::AnimatedImage, image::I
         delays_ms.push(num / den.max(1));
         out_frames.push(premultiply(&f.into_buffer()));
     }
-    Ok(crate::document::AnimatedImage { frames: out_frames, delays_ms })
+    Ok(crate::document::AnimatedImage {
+        frames: out_frames,
+        delays_ms,
+    })
 }
 
 /// Encode premultiplied frames into an animated GIF (GIF has no alpha; the
 /// image crate quantizes each frame).
-pub fn export_gif(
-    frames: &[sk::Pixmap],
-    delays_ms: &[u32],
-) -> Result<Vec<u8>, image::ImageError> {
+pub fn export_gif(frames: &[sk::Pixmap], delays_ms: &[u32]) -> Result<Vec<u8>, image::ImageError> {
     use image::{Delay, Frame};
     let mut out = Vec::new();
     let mut enc = image::codecs::gif::GifEncoder::new(&mut out);

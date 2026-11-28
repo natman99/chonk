@@ -59,13 +59,22 @@ fn main() {
 
     let t = Instant::now();
     let _ = r.composite(&qdoc);
-    println!("composite quote again (cold cache? there is none): {:?}", t.elapsed());
+    println!(
+        "composite quote again (cold cache? there is none): {:?}",
+        t.elapsed()
+    );
 
     let t = Instant::now();
-    let _ = r.text.render("It is not enough to succeed; others must fail.", &default_style());
+    let _ = r.text.render(
+        "It is not enough to succeed; others must fail.",
+        &default_style(),
+    );
     println!("text render alone (cache MISS): {:?}", t.elapsed());
     let t = Instant::now();
-    let _ = r.text.render("It is not enough to succeed; others must fail.", &default_style());
+    let _ = r.text.render(
+        "It is not enough to succeed; others must fail.",
+        &default_style(),
+    );
     println!("text render alone (cache HIT): {:?}", t.elapsed());
 
     let bgonly = {
@@ -75,7 +84,10 @@ fn main() {
     };
     let t = Instant::now();
     let _ = r.composite(&bgonly);
-    println!("composite bg-only 1080x1080 (blit floor): {:?}", t.elapsed());
+    println!(
+        "composite bg-only 1080x1080 (blit floor): {:?}",
+        t.elapsed()
+    );
 
     let mdoc = meme_doc();
     let t = Instant::now();

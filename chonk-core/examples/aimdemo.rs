@@ -8,9 +8,14 @@ use chonk_core::{Document, Renderer, TextStyle};
 use tiny_skia as sk;
 
 fn main() {
-    let path = std::env::args().nth(1).expect("usage: aimdemo <image> [out.png]");
+    let path = std::env::args()
+        .nth(1)
+        .expect("usage: aimdemo <image> [out.png]");
     let out = std::env::args().nth(2).unwrap_or_else(|| {
-        format!("{}-aim.png", path.rsplit_once('.').map_or(path.as_str(), |s| s.0))
+        format!(
+            "{}-aim.png",
+            path.rsplit_once('.').map_or(path.as_str(), |s| s.0)
+        )
     });
     let bytes = std::fs::read(&path).expect("read input");
     let pm = chonk_core::codecs::load_image(&bytes).expect("decode input");
@@ -21,9 +26,15 @@ fn main() {
 
     let faces = detect_faces_pixmap(&pm, 640);
     for f in &faces {
-        println!("face: x={:.0} y={:.0} w={:.0} h={:.0} score={:.1}", f.x, f.y, f.w, f.h, f.score);
+        println!(
+            "face: x={:.0} y={:.0} w={:.0} h={:.0} score={:.1}",
+            f.x, f.y, f.w, f.h, f.score
+        );
     }
-    let Some(f) = faces.iter().max_by(|a, b| (a.w * a.h).total_cmp(&(b.w * b.h))) else {
+    let Some(f) = faces
+        .iter()
+        .max_by(|a, b| (a.w * a.h).total_cmp(&(b.w * b.h)))
+    else {
         eprintln!("no faces found");
         return;
     };
@@ -49,19 +60,27 @@ fn main() {
         l.transform.x = f.x + f.w * 0.5 - bw * 0.5;
         l.transform.y = f.y + f.h * 0.5 - bh * 0.5;
     }
-    let rects: Vec<(f32, f32, f32, f32)> =
-        faces.iter().map(|r| (r.x, r.y, r.w, r.h)).collect();
+    let rects: Vec<(f32, f32, f32, f32)> = faces.iter().map(|r| (r.x, r.y, r.w, r.h)).collect();
     let l = &doc.layers[bi];
-    if let Some((nx, ny, tail)) =
-        aim_bubble(l.transform.x, l.transform.y, bw, bh, &rects, iw as f32, ih as f32)
-    {
+    if let Some((nx, ny, tail)) = aim_bubble(
+        l.transform.x,
+        l.transform.y,
+        bw,
+        bh,
+        &rects,
+        iw as f32,
+        ih as f32,
+    ) {
         let l = doc.layers.get_mut(bi).unwrap();
         l.transform.x = nx;
         l.transform.y = ny;
         if let chonk_core::LayerKind::Bubble { tail: t, .. } = &mut l.kind {
             *t = tail;
         }
-        println!("bubble: body=({nx:.0},{ny:.0}) tail=({:.0},{:.0})", tail.0, tail.1);
+        println!(
+            "bubble: body=({nx:.0},{ny:.0}) tail=({:.0},{:.0})",
+            tail.0, tail.1
+        );
     }
 
     let mut r = Renderer::new();

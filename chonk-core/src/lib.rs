@@ -11,19 +11,19 @@ pub mod document;
 pub mod face;
 pub mod filters;
 pub mod fry;
+pub mod palette;
 pub mod quote;
 pub mod render;
-pub mod palette;
 pub mod save;
 pub mod smart;
-pub mod template;
 pub mod svg;
+pub mod template;
 pub mod text;
 pub mod watermark;
 
 pub use document::{
-    Background, BlendMode, Document, Layer, LayerKind, Shadow, Slot, SlotKind, TextAlign, TextStyle,
-    Transform,
+    Background, BlendMode, Document, Layer, LayerKind, Shadow, Slot, SlotKind, TextAlign,
+    TextStyle, Transform,
 };
 pub use quote::{QuoteBackground, QuoteSpec, quote_document};
 pub use render::Renderer;

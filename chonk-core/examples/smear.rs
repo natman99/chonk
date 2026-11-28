@@ -2,10 +2,10 @@
 // composite path (clean). Phase 2: the full-res dirty-region patch path the
 // worker uses when zoom >= 1, with the app's box-only dirty rect — the
 // bubble's tail overhang lies outside that rect.
+use chonk_core::TextStyle;
 use chonk_core::bubble::BubbleKind;
 use chonk_core::document::Document;
 use chonk_core::render::Renderer;
-use chonk_core::TextStyle;
 
 fn white_in(pm: &chonk_core::tiny_skia::Pixmap, x0: u32, y0: u32, x1: u32, y1: u32) -> u32 {
     let d = pm.data();
@@ -29,7 +29,11 @@ fn main() {
     doc.add_image(pm);
     doc.add_bubble(
         "hi chat",
-        TextStyle { font_family: "Noto Sans".into(), font_size: 120.0, ..Default::default() },
+        TextStyle {
+            font_family: "Noto Sans".into(),
+            font_size: 120.0,
+            ..Default::default()
+        },
         BubbleKind::Speech,
         900.0,
         420.0,
@@ -42,7 +46,10 @@ fn main() {
 
     // Phase 1: preview-scale full composite (what the app does at zoom<1).
     let a = r.composite_scaled(&doc, 0, 0.146);
-    println!("preview path, vacated box white: {}", white_in(&a, 20, 30, 170, 130));
+    println!(
+        "preview path, vacated box white: {}",
+        white_in(&a, 20, 30, 170, 130)
+    );
 
     // Phase 2: full-res dirty-region patch, app-style box-only rect.
     let base = r.composite_at(&doc, 0);
@@ -51,7 +58,10 @@ fn main() {
     doc.layers[bl].transform.x = nx;
     doc.layers[bl].transform.y = ny;
     let (rx, ry) = (oldx.min(nx) as u32, oldy.min(ny) as u32);
-    let (rw, rh) = ((oldx.max(nx) + w + 2.0) as u32 - rx, (oldy.max(ny) + h + 2.0) as u32 - ry);
+    let (rw, rh) = (
+        (oldx.max(nx) + w + 2.0) as u32 - rx,
+        (oldy.max(ny) + h + 2.0) as u32 - ry,
+    );
     let mut c = base.clone();
     let region = r.render_region_at(&doc, rx, ry, rw, rh, 0);
     Renderer::overlay_region(&mut c, &region, rx, ry);

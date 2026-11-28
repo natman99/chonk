@@ -100,6 +100,11 @@ pub fn best_contrast(palette: &[sk::Color], bg: sk::Color) -> Option<sk::Color> 
     let lbg = lum(bg);
     palette
         .iter()
-        .max_by(|a, b| (lum(**a) - lbg).abs().partial_cmp(&(&lum(**b) - lbg).abs()).unwrap())
+        .max_by(|a, b| {
+            (lum(**a) - lbg)
+                .abs()
+                .partial_cmp(&(&lum(**b) - lbg).abs())
+                .unwrap()
+        })
         .copied()
 }

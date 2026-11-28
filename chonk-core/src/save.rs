@@ -19,12 +19,24 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 fn b64_encode(data: &[u8]) -> String {
     let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
     for chunk in data.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
         let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
         out.push(B64[(n >> 18) as usize] as char);
         out.push(B64[((n >> 12) & 63) as usize] as char);
-        out.push(if chunk.len() > 1 { B64[((n >> 6) & 63) as usize] as char } else { '=' });
-        out.push(if chunk.len() > 2 { B64[(n & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            B64[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            B64[(n & 63) as usize] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -93,7 +105,13 @@ struct SavedDoc {
 enum SavedBg {
     Transparent,
     Solid(Rgba),
-    LinearGradient { x1: f32, y1: f32, x2: f32, y2: f32, stops: Vec<(f32, Rgba)> },
+    LinearGradient {
+        x1: f32,
+        y1: f32,
+        x2: f32,
+        y2: f32,
+        stops: Vec<(f32, Rgba)>,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -118,11 +136,28 @@ struct SavedLayer {
 
 #[derive(Serialize, Deserialize)]
 enum SavedKind {
-    Image { png: String },
-    Animated { pngs: Vec<String>, delays_ms: Vec<u32> },
-    Svg { source: String },
-    Text { text: String, style: SavedStyle },
-    Bubble { bk: u8, text: String, style: SavedStyle, w: f32, h: f32, tail: (f32, f32) },
+    Image {
+        png: String,
+    },
+    Animated {
+        pngs: Vec<String>,
+        delays_ms: Vec<u32>,
+    },
+    Svg {
+        source: String,
+    },
+    Text {
+        text: String,
+        style: SavedStyle,
+    },
+    Bubble {
+        bk: u8,
+        text: String,
+        style: SavedStyle,
+        w: f32,
+        h: f32,
+        tail: (f32, f32),
+    },
     Arrow {
         ak: u8,
         pts: (f32, f32, f32, f32),
@@ -201,17 +236,31 @@ fn load_style(s: SavedStyle) -> TextStyle {
 
 fn save_layer(l: &Layer) -> Result<SavedLayer, String> {
     let kind = match &l.kind {
-        LayerKind::Image { pixmap } => SavedKind::Image { png: pm_png(pixmap)? },
+        LayerKind::Image { pixmap } => SavedKind::Image {
+            png: pm_png(pixmap)?,
+        },
         LayerKind::AnimatedImage { image } => SavedKind::Animated {
             pngs: image.frames.iter().map(pm_png).collect::<Result<_, _>>()?,
             delays_ms: image.delays_ms.clone(),
         },
         LayerKind::Svg { tree } => {
             let opts = usvg::WriteOptions::default();
-            SavedKind::Svg { source: tree.to_string(&opts) }
+            SavedKind::Svg {
+                source: tree.to_string(&opts),
+            }
         }
-        LayerKind::Text { text, style } => SavedKind::Text { text: text.clone(), style: save_style(style) },
-        LayerKind::Bubble { text, style, kind, w, h, tail } => SavedKind::Bubble {
+        LayerKind::Text { text, style } => SavedKind::Text {
+            text: text.clone(),
+            style: save_style(style),
+        },
+        LayerKind::Bubble {
+            text,
+            style,
+            kind,
+            w,
+            h,
+            tail,
+        } => SavedKind::Bubble {
             bk: match kind {
                 crate::bubble::BubbleKind::Speech => 0,
                 crate::bubble::BubbleKind::Thought => 1,
@@ -223,7 +272,16 @@ fn save_layer(l: &Layer) -> Result<SavedLayer, String> {
             h: *h,
             tail: *tail,
         },
-        LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, width, rgba } => SavedKind::Arrow {
+        LayerKind::Arrow {
+            kind,
+            x1,
+            y1,
+            x2,
+            y2,
+            ctrl,
+            width,
+            rgba,
+        } => SavedKind::Arrow {
             ak: match kind {
                 crate::arrow::ArrowKind::Straight => 0,
                 crate::arrow::ArrowKind::Curved => 1,
@@ -244,20 +302,29 @@ fn save_layer(l: &Layer) -> Result<SavedLayer, String> {
         rotation_deg: l.transform.rotation_deg,
         opacity: l.opacity,
         visible: l.visible,
-        blend: BlendMode::CYCLE.iter().position(|b| *b == l.blend).unwrap_or(0) as u8,
-        slot: l.slot.as_ref().map(|s| {
-            (s.name.clone(), if s.kind == SlotKind::Text { 0 } else { 1 })
-        }),
+        blend: BlendMode::CYCLE
+            .iter()
+            .position(|b| *b == l.blend)
+            .unwrap_or(0) as u8,
+        slot: l
+            .slot
+            .as_ref()
+            .map(|s| (s.name.clone(), if s.kind == SlotKind::Text { 0 } else { 1 })),
         fry_depth: l.fry_depth,
     })
 }
 
 fn load_layer(l: SavedLayer) -> Result<Layer, String> {
     let kind = match l.kind {
-        SavedKind::Image { png } => LayerKind::Image { pixmap: pm_from_png(&png)? },
+        SavedKind::Image { png } => LayerKind::Image {
+            pixmap: pm_from_png(&png)?,
+        },
         SavedKind::Animated { pngs, delays_ms } => LayerKind::AnimatedImage {
             image: AnimatedImage {
-                frames: pngs.iter().map(|s| pm_from_png(s)).collect::<Result<_, _>>()?,
+                frames: pngs
+                    .iter()
+                    .map(|s| pm_from_png(s))
+                    .collect::<Result<_, _>>()?,
                 delays_ms,
             },
         },
@@ -265,8 +332,18 @@ fn load_layer(l: SavedLayer) -> Result<Layer, String> {
             let tree = crate::svg::parse(source.as_bytes()).map_err(|e| e.to_string())?;
             LayerKind::Svg { tree }
         }
-        SavedKind::Text { text, style } => LayerKind::Text { text, style: load_style(style) },
-        SavedKind::Bubble { bk, text, style, w, h, tail } => LayerKind::Bubble {
+        SavedKind::Text { text, style } => LayerKind::Text {
+            text,
+            style: load_style(style),
+        },
+        SavedKind::Bubble {
+            bk,
+            text,
+            style,
+            w,
+            h,
+            tail,
+        } => LayerKind::Bubble {
             text,
             style: load_style(style),
             kind: match bk {
@@ -278,7 +355,13 @@ fn load_layer(l: SavedLayer) -> Result<Layer, String> {
             h,
             tail,
         },
-        SavedKind::Arrow { ak, pts, ctrl, width, rgba } => LayerKind::Arrow {
+        SavedKind::Arrow {
+            ak,
+            pts,
+            ctrl,
+            width,
+            rgba,
+        } => LayerKind::Arrow {
             kind: if ak == 1 {
                 crate::arrow::ArrowKind::Curved
             } else {
@@ -288,9 +371,7 @@ fn load_layer(l: SavedLayer) -> Result<Layer, String> {
             y1: pts.1,
             x2: pts.2,
             y2: pts.3,
-            ctrl: ctrl.unwrap_or_else(|| {
-                crate::arrow::default_ctrl(pts.0, pts.1, pts.2, pts.3)
-            }),
+            ctrl: ctrl.unwrap_or_else(|| crate::arrow::default_ctrl(pts.0, pts.1, pts.2, pts.3)),
             width,
             rgba,
         },
@@ -306,10 +387,17 @@ fn load_layer(l: SavedLayer) -> Result<Layer, String> {
         },
         opacity: l.opacity,
         visible: l.visible,
-        blend: BlendMode::CYCLE.get(l.blend as usize).copied().unwrap_or(BlendMode::Normal),
+        blend: BlendMode::CYCLE
+            .get(l.blend as usize)
+            .copied()
+            .unwrap_or(BlendMode::Normal),
         slot: l.slot.map(|(name, k)| Slot {
             name,
-            kind: if k == 0 { SlotKind::Text } else { SlotKind::Image },
+            kind: if k == 0 {
+                SlotKind::Text
+            } else {
+                SlotKind::Image
+            },
         }),
         slot_box: l.slot_box,
         fry_depth: l.fry_depth,
@@ -325,7 +413,13 @@ pub fn to_json(doc: &Document) -> Result<String, String> {
         background: match &doc.background {
             Background::Transparent => SavedBg::Transparent,
             Background::Solid(c) => SavedBg::Solid(color_pack(*c)),
-            Background::LinearGradient { x1, y1, x2, y2, stops } => SavedBg::LinearGradient {
+            Background::LinearGradient {
+                x1,
+                y1,
+                x2,
+                y2,
+                stops,
+            } => SavedBg::LinearGradient {
                 x1: *x1,
                 y1: *y1,
                 x2: *x2,
@@ -333,7 +427,11 @@ pub fn to_json(doc: &Document) -> Result<String, String> {
                 stops: stops.iter().map(|(p, c)| (*p, color_pack(*c))).collect(),
             },
         },
-        layers: doc.layers.iter().map(save_layer).collect::<Result<_, _>>()?,
+        layers: doc
+            .layers
+            .iter()
+            .map(save_layer)
+            .collect::<Result<_, _>>()?,
     };
     serde_json::to_string_pretty(&saved).map_err(|e| e.to_string())
 }
@@ -350,15 +448,28 @@ pub fn from_json(text: &str) -> Result<Document, String> {
         background: match saved.background {
             SavedBg::Transparent => Background::Transparent,
             SavedBg::Solid(c) => Background::Solid(color_unpack(c)),
-            SavedBg::LinearGradient { x1, y1, x2, y2, stops } => Background::LinearGradient {
+            SavedBg::LinearGradient {
                 x1,
                 y1,
                 x2,
                 y2,
-                stops: stops.into_iter().map(|(p, c)| (p, color_unpack(c))).collect(),
+                stops,
+            } => Background::LinearGradient {
+                x1,
+                y1,
+                x2,
+                y2,
+                stops: stops
+                    .into_iter()
+                    .map(|(p, c)| (p, color_unpack(c)))
+                    .collect(),
             },
         },
-        layers: saved.layers.into_iter().map(load_layer).collect::<Result<_, _>>()?,
+        layers: saved
+            .layers
+            .into_iter()
+            .map(load_layer)
+            .collect::<Result<_, _>>()?,
     })
 }
 
@@ -368,6 +479,7 @@ pub fn save_chonk(doc: &Document, path: &std::path::Path) -> Result<(), String> 
 }
 
 pub fn load_chonk(path: &std::path::Path) -> Result<Document, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     from_json(&text)
 }

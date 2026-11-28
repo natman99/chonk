@@ -6,11 +6,11 @@ use chonk_core::render::Renderer;
 use chonk_core::text::TextEngine;
 use chonk_core::tiny_skia as sk;
 use gpui::{
-    App, AsyncApp, Bounds, ClickEvent, ClipboardEntry, Context, Corners, CursorStyle,
-    ElementInputHandler, EntityInputHandler, ExternalPaths, FocusHandle, KeyBinding, MouseButton,
-    FileDropEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, RenderImage, ScrollDelta, ScrollEvent, SharedString,
-    UTF16Selection, Window, WindowBounds, WindowOptions, actions, canvas, div, fill, point,
-    prelude::*, px, rgb, size, Div, IntoElement,
+    App, AsyncApp, Bounds, ClickEvent, ClipboardEntry, Context, Corners, CursorStyle, Div,
+    ElementInputHandler, EntityInputHandler, ExternalPaths, FileDropEvent, FocusHandle,
+    IntoElement, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    RenderImage, ScrollDelta, ScrollEvent, SharedString, UTF16Selection, Window, WindowBounds,
+    WindowOptions, actions, canvas, div, fill, point, prelude::*, px, rgb, size,
 };
 use gpui_platform::application;
 use std::ops::Range;
@@ -509,7 +509,7 @@ fn spawn_render_worker() -> (
                 // Zoomed-out preview: composite at display resolution.
                 renderer.composite_scaled(&job.doc, job.frame, job.scale)
             } else if let (Some((x0, y0, x1, y1)), Some(base)) = (job.region, canvas.as_ref())
-            && canvas_scale == 1.0
+                && canvas_scale == 1.0
             {
                 let x = x0.max(0.0).floor() as u32;
                 let y = y0.max(0.0).floor() as u32;
@@ -638,7 +638,16 @@ fn layer_size_of(doc: &Document, renderer: &mut Renderer, i: usize) -> Option<(f
             (pm.width() as f32, pm.height() as f32)
         }
         LayerKind::Bubble { w, h, .. } => (*w, *h),
-        LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, width, .. } => {
+        LayerKind::Arrow {
+            kind,
+            x1,
+            y1,
+            x2,
+            y2,
+            ctrl,
+            width,
+            ..
+        } => {
             let (_, _, w, h) =
                 chonk_core::arrow::arrow_bounds(*kind, *x1, *y1, *x2, *y2, *ctrl, *width);
             (w, h)
@@ -812,10 +821,16 @@ impl MemeView {
                 ..TextStyle::default()
             },
         );
-        doc.layers[0].transform =
-            chonk_core::Transform { x: 0.0, y: 140.0, ..Default::default() };
-        doc.layers[1].transform =
-            chonk_core::Transform { x: 0.0, y: 640.0, ..Default::default() };
+        doc.layers[0].transform = chonk_core::Transform {
+            x: 0.0,
+            y: 140.0,
+            ..Default::default()
+        };
+        doc.layers[1].transform = chonk_core::Transform {
+            x: 0.0,
+            y: 640.0,
+            ..Default::default()
+        };
         doc
     }
 
@@ -823,8 +838,7 @@ impl MemeView {
         self.snapshot();
         self.quote_mode = !self.quote_mode;
         self.doc = if self.quote_mode {
-            let spec =
-                QuoteSpec::new("It is not enough to succeed; others must fail.", "Caligula");
+            let spec = QuoteSpec::new("It is not enough to succeed; others must fail.", "Caligula");
             quote_document(&mut self.renderer.text, &spec)
         } else {
             Self::meme_doc()
@@ -913,7 +927,13 @@ impl MemeView {
             }
         }
         let w = (docw.min(doch) * 0.012).clamp(4.0, 14.0);
-        self.doc.add_arrow(chonk_core::ArrowKind::Straight, tail, (dx, dy), w, (220, 38, 38, 255));
+        self.doc.add_arrow(
+            chonk_core::ArrowKind::Straight,
+            tail,
+            (dx, dy),
+            w,
+            (220, 38, 38, 255),
+        );
         self.normalize_arrow(self.doc.layers.len() - 1);
         const MW: f32 = 420.0;
         const FS: f32 = 56.0;
@@ -945,20 +965,32 @@ impl MemeView {
         let i = self.selected?;
         let l = self.doc.layers.get(i)?;
         let (kind, x1, y1, x2, y2, ctrl, width) = match &l.kind {
-            LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, width, .. } => {
-                (*kind, *x1, *y1, *x2, *y2, *ctrl, *width)
-            }
+            LayerKind::Arrow {
+                kind,
+                x1,
+                y1,
+                x2,
+                y2,
+                ctrl,
+                width,
+                ..
+            } => (*kind, *x1, *y1, *x2, *y2, *ctrl, *width),
             _ => return None,
         };
         let t = &l.transform;
         let sc = t.scale.max(0.01);
         let r = 9.0 / self.view_disp.max(0.01);
-        let mut pts = vec![(t.x + x1 * sc, t.y + y1 * sc), (t.x + x2 * sc, t.y + y2 * sc)];
+        let mut pts = vec![
+            (t.x + x1 * sc, t.y + y1 * sc),
+            (t.x + x2 * sc, t.y + y2 * sc),
+        ];
         if kind == chonk_core::ArrowKind::Curved {
             pts.push((t.x + ctrl.0 * sc, t.y + ctrl.1 * sc));
         }
         let _ = width;
-        pts.iter().position(|(px, py)| (dx - px).hypot(dy - py) <= r).map(|p| p as u8)
+        pts.iter()
+            .position(|(px, py)| (dx - px).hypot(dy - py) <= r)
+            .map(|p| p as u8)
     }
 
     /// Arrows must keep transform = bounds-min so the generic hitbox,
@@ -967,7 +999,17 @@ impl MemeView {
     /// width, shape): points shift local, transform absorbs the delta.
     fn normalize_arrow(&mut self, i: usize) {
         if let Some(l) = self.doc.layers.get_mut(i) {
-            if let LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, width, .. } = &mut l.kind {
+            if let LayerKind::Arrow {
+                kind,
+                x1,
+                y1,
+                x2,
+                y2,
+                ctrl,
+                width,
+                ..
+            } = &mut l.kind
+            {
                 let (minx, miny, _, _) =
                     chonk_core::arrow::arrow_bounds(*kind, *x1, *y1, *x2, *y2, *ctrl, *width);
                 *x1 -= minx;
@@ -983,8 +1025,15 @@ impl MemeView {
     fn cycle_arrow_kind(&mut self) {
         let Some(i) = self.selected else { return };
         self.snapshot_tagged("arrowkind");
-        if let Some(LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, .. }) =
-            self.doc.layers.get_mut(i).map(|l| &mut l.kind)
+        if let Some(LayerKind::Arrow {
+            kind,
+            x1,
+            y1,
+            x2,
+            y2,
+            ctrl,
+            ..
+        }) = self.doc.layers.get_mut(i).map(|l| &mut l.kind)
         {
             *kind = match kind {
                 chonk_core::ArrowKind::Straight => chonk_core::ArrowKind::Curved,
@@ -1005,7 +1054,9 @@ impl MemeView {
     fn adjust_arrow_width(&mut self, dir: i32) {
         let Some(i) = self.selected else { return };
         self.snapshot_tagged("arrowwidth");
-        if let Some(LayerKind::Arrow { width, .. }) = self.doc.layers.get_mut(i).map(|l| &mut l.kind) {
+        if let Some(LayerKind::Arrow { width, .. }) =
+            self.doc.layers.get_mut(i).map(|l| &mut l.kind)
+        {
             let f = if dir > 0 { 1.25 } else { 0.8 };
             *width = (*width * f).clamp(1.0, 200.0);
         }
@@ -1137,9 +1188,7 @@ impl MemeView {
         cx.spawn(async move |_this, cx: &mut AsyncApp| {
             let faces = cx
                 .background_executor()
-                .spawn(async move {
-                    chonk_core::face::detect_faces_rgba(w, h, &rgba, 640)
-                })
+                .spawn(async move { chonk_core::face::detect_faces_rgba(w, h, &rgba, 640) })
                 .await;
             let _ = me.update(cx, |v, cx| {
                 v.busy = false;
@@ -1215,7 +1264,10 @@ impl MemeView {
             self.status = Some("select a bubble first".into());
             return;
         };
-        if !matches!(self.doc.layers[sel].kind, chonk_core::LayerKind::Bubble { .. }) {
+        if !matches!(
+            self.doc.layers[sel].kind,
+            chonk_core::LayerKind::Bubble { .. }
+        ) {
             self.status = Some("select a bubble first".into());
             return;
         }
@@ -1341,7 +1393,12 @@ impl MemeView {
         if loaded > 0 {
             self.status = Some(format!("pasted {loaded} item(s)"));
             self.recomposite();
-        } else if self.status.as_deref().map(|s| s.starts_with("paste failed")) != Some(true) {
+        } else if self
+            .status
+            .as_deref()
+            .map(|s| s.starts_with("paste failed"))
+            != Some(true)
+        {
             self.status = Some("nothing to paste on the clipboard".into());
         }
     }
@@ -1394,7 +1451,11 @@ impl MemeView {
         self.arrow_drag = self.arrow_drag.filter(|(i, _)| live(*i));
         self.resize_drag = self.resize_drag.filter(|(i, _, _)| live(*i));
         self.pending_bubble_aim = self.pending_bubble_aim.filter(|i| live(*i));
-        if self.face_cache.as_ref().is_some_and(|(li, _, _)| !live(*li)) {
+        if self
+            .face_cache
+            .as_ref()
+            .is_some_and(|(li, _, _)| !live(*li))
+        {
             self.face_cache = None;
         }
         if self.edit_mode && self.selected.is_none() {
@@ -1457,13 +1518,21 @@ impl MemeView {
     /// larger than the document it can still slide, but the canvas must stay
     /// covered by it (x in [docw - w, 0]).
     fn clamp_layer_pos(&mut self, i: usize) {
-        let Some((w0, h0)) = self.layer_size(i) else { return };
+        let Some((w0, h0)) = self.layer_size(i) else {
+            return;
+        };
         let (docw, doch) = (self.doc.width as f32, self.doc.height as f32);
         if let Some(l) = self.doc.layers.get_mut(i) {
             let (sx, sy) = (l.transform.scale.max(0.01), l.transform.sy().max(0.01));
             let (w, h) = (w0 * sx, h0 * sy);
-            l.transform.x = l.transform.x.clamp((docw - w).min(0.0), (docw - w).max(0.0));
-            l.transform.y = l.transform.y.clamp((doch - h).min(0.0), (doch - h).max(0.0));
+            l.transform.x = l
+                .transform
+                .x
+                .clamp((docw - w).min(0.0), (docw - w).max(0.0));
+            l.transform.y = l
+                .transform
+                .y
+                .clamp((doch - h).min(0.0), (doch - h).max(0.0));
         }
     }
 
@@ -1489,7 +1558,9 @@ impl MemeView {
             let (tx, ty, scale) = (l.transform.x, l.transform.y, l.transform.scale);
             let sy = l.transform.sy();
             // layer_size needs &mut self; copy the transform out first.
-            let Some((w, h)) = self.layer_size_checked(i) else { continue };
+            let Some((w, h)) = self.layer_size_checked(i) else {
+                continue;
+            };
             let s = scale.max(0.01);
             let sy = sy.max(0.01);
             if dx >= tx && dx <= tx + w * s && dy >= ty && dy <= ty + h * sy {
@@ -1517,14 +1588,21 @@ impl MemeView {
     }
 
     fn layer_size_checked(&mut self, i: usize) -> Option<(f32, f32)> {
-        if i < self.doc.layers.len() { self.layer_size(i) } else { None }
+        if i < self.doc.layers.len() {
+            self.layer_size(i)
+        } else {
+            None
+        }
     }
 
     /// Window pixel -> document pixel (canvas is a centered square).
     fn to_doc(&self, wx: f32, wy: f32) -> (f32, f32) {
         let s = self.doc.width as f32 / self.view_size.0.max(1.0);
         let sy = self.doc.height as f32 / self.view_size.1.max(1.0);
-        ((wx - self.view_origin.0) * s, (wy - self.view_origin.1) * sy)
+        (
+            (wx - self.view_origin.0) * s,
+            (wy - self.view_origin.1) * sy,
+        )
     }
 
     /// Doc-space rect (x0,y0,x1,y1) of the selected text caption's box.
@@ -1589,13 +1667,21 @@ impl MemeView {
         cx.spawn(async move |this, cx: &mut AsyncApp| {
             loop {
                 let Some(delay) = this
-                    .update(cx, |v, _cx| if v.playing { Some(v.frame_delay_ms()) } else { None })
+                    .update(cx, |v, _cx| {
+                        if v.playing {
+                            Some(v.frame_delay_ms())
+                        } else {
+                            None
+                        }
+                    })
                     .ok()
                     .flatten()
                 else {
                     break;
                 };
-                cx.background_executor().timer(Duration::from_millis(delay)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(delay))
+                    .await;
                 let _ = this.update(cx, |v, cx| {
                     if v.playing {
                         v.frame += 1;
@@ -1615,9 +1701,7 @@ impl MemeView {
     fn layer_doc_rect(&mut self, i: usize) -> Option<(f32, f32, f32, f32)> {
         let l = self.doc.layers.get(i)?;
         let (w, h) = match &l.kind {
-            LayerKind::Text { text, style } => {
-                self.renderer.text.layout_size(text, style)?
-            }
+            LayerKind::Text { text, style } => self.renderer.text.layout_size(text, style)?,
             _ => layer_size_of(&self.doc, &mut self.renderer, i)?,
         };
         let (sx, sy) = (l.transform.scale.max(0.0), l.transform.sy().max(0.0));
@@ -1648,7 +1732,16 @@ impl MemeView {
                 let (mx, my, mw, mh) = chonk_core::bubble::bubble_sprite_rect(*w, *h, *tail);
                 (mx, my, mx + mw, my + mh)
             }
-            LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, width, .. } => {
+            LayerKind::Arrow {
+                kind,
+                x1,
+                y1,
+                x2,
+                y2,
+                ctrl,
+                width,
+                ..
+            } => {
                 let (mx, my, mw, mh) =
                     chonk_core::arrow::arrow_bounds(*kind, *x1, *y1, *x2, *y2, *ctrl, *width);
                 (mx, my, mx + mw, my + mh)
@@ -1778,7 +1871,9 @@ impl MemeView {
     /// Deliberately does NOT touch the canvas undo stack or the layer.
     fn undo_text(&mut self) {
         let Some(i) = self.selected else { return };
-        let Some((prev, caret)) = self.text_undo.pop() else { return };
+        let Some((prev, caret)) = self.text_undo.pop() else {
+            return;
+        };
         let old_rect = self.layer_doc_rect(i);
         if let Some(LayerKind::Text { text, .. } | LayerKind::Bubble { text, .. }) =
             self.doc.layers.get_mut(i).map(|l| &mut l.kind)
@@ -1795,10 +1890,11 @@ impl MemeView {
 
     fn redo_text(&mut self) {
         let Some(i) = self.selected else { return };
-        let Some((next, caret)) = self.text_redo.pop() else { return };
+        let Some((next, caret)) = self.text_redo.pop() else {
+            return;
+        };
         let old_rect = self.layer_doc_rect(i);
-        if let Some(LayerKind::Text { text, .. }) =
-            self.doc.layers.get_mut(i).map(|l| &mut l.kind)
+        if let Some(LayerKind::Text { text, .. }) = self.doc.layers.get_mut(i).map(|l| &mut l.kind)
         {
             self.text_undo.push((text.clone(), self.caret_pos));
             *text = next;
@@ -1820,9 +1916,22 @@ impl MemeView {
         // geometry must account for that inner offset.
         let (text, style, ix, iy) = match &kind {
             LayerKind::Text { text, style } => (text.clone(), style.clone(), 0.0f32, 0.0f32),
-            LayerKind::Bubble { text, style, kind, w, h, .. } => {
-                let (ts, _rt, tx, ty) =
-                    chonk_core::bubble::inner_text_layout(&mut self.texts, *kind, text, style, *w, *h)?;
+            LayerKind::Bubble {
+                text,
+                style,
+                kind,
+                w,
+                h,
+                ..
+            } => {
+                let (ts, _rt, tx, ty) = chonk_core::bubble::inner_text_layout(
+                    &mut self.texts,
+                    *kind,
+                    text,
+                    style,
+                    *w,
+                    *h,
+                )?;
                 (text.clone(), ts, tx, ty)
             }
             _ => return None,
@@ -1846,8 +1955,22 @@ impl MemeView {
         };
         let (text, style, ix, iy) = match &kind {
             LayerKind::Text { text, style } => (text.clone(), style.clone(), 0.0f32, 0.0f32),
-            LayerKind::Bubble { text, style, kind, w, h, .. } => {
-                match chonk_core::bubble::inner_text_layout(&mut self.texts, *kind, text, style, *w, *h) {
+            LayerKind::Bubble {
+                text,
+                style,
+                kind,
+                w,
+                h,
+                ..
+            } => {
+                match chonk_core::bubble::inner_text_layout(
+                    &mut self.texts,
+                    *kind,
+                    text,
+                    style,
+                    *w,
+                    *h,
+                ) {
                     Some((ts, _rt, tx, ty)) => (text.clone(), ts, tx, ty),
                     None => (text.clone(), style.clone(), 0.0, 0.0),
                 }
@@ -1860,9 +1983,9 @@ impl MemeView {
             .get(i)
             .map(|l| (l.transform.x, l.transform.y, l.transform.scale.max(0.01)))
             .unwrap_or((0.0, 0.0, 1.0));
-        if let Some(idx) = self
-            .texts
-            .hit_byte(&text, &style, (doc_x - lx) / s - ix, (doc_y - ly) / s - iy)
+        if let Some(idx) =
+            self.texts
+                .hit_byte(&text, &style, (doc_x - lx) / s - ix, (doc_y - ly) / s - iy)
         {
             self.caret_pos = floor_char_boundary(&text, idx.min(text.len()));
         }
@@ -1945,11 +2068,15 @@ impl MemeView {
     fn open_dialog(&mut self, cx: &mut Context<Self>) {
         let me = cx.entity().downgrade();
         cx.spawn(async move |_this, cx: &mut AsyncApp| {
-            let picked = cx.background_executor()
+            let picked = cx
+                .background_executor()
                 .spawn(async {
                     rfd::FileDialog::new()
                         .set_title("Chonk — open image or document")
-                        .add_filter("Images & documents", &["png", "jpg", "jpeg", "webp", "gif", "svg", "bmp", "chonk"])
+                        .add_filter(
+                            "Images & documents",
+                            &["png", "jpg", "jpeg", "webp", "gif", "svg", "bmp", "chonk"],
+                        )
                         .pick_file()
                 })
                 .await;
@@ -1974,7 +2101,8 @@ impl MemeView {
         let me = cx.entity().downgrade();
         let doc = self.doc.clone();
         cx.spawn(async move |_this, cx: &mut AsyncApp| {
-            let picked = cx.background_executor()
+            let picked = cx
+                .background_executor()
                 .spawn(async {
                     rfd::FileDialog::new()
                         .set_title("Chonk — save as")
@@ -1990,7 +2118,11 @@ impl MemeView {
             let Some(p) = picked else { return };
             // .chonk = the full editable document (serialized off the UI
             // thread); anything else is an image export via the worker.
-            if p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()) == Some("chonk".to_string()) {
+            if p.extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase())
+                == Some("chonk".to_string())
+            {
                 let path = p.clone();
                 let msg = match cx
                     .background_executor()
@@ -2028,15 +2160,23 @@ impl MemeView {
 
     fn delete_char(&mut self) {
         if let Some(i) = self.selected {
-            let pos = self.caret_pos.min(self.selected_text().map_or(0, |t| t.len()));
+            let pos = self
+                .caret_pos
+                .min(self.selected_text().map_or(0, |t| t.len()));
             if pos == 0 {
                 return;
             }
             self.begin_text_batch(false);
             let old_rect = self.layer_doc_rect(i);
-            if let Some(LayerKind::Text { text, .. } | LayerKind::Bubble { text, .. }) = self.doc.layers.get_mut(i).map(|l| &mut l.kind) {
+            if let Some(LayerKind::Text { text, .. } | LayerKind::Bubble { text, .. }) =
+                self.doc.layers.get_mut(i).map(|l| &mut l.kind)
+            {
                 let prev = floor_char_boundary(text, pos - 1);
-                let prev = if prev == pos { prev.saturating_sub(1) } else { prev };
+                let prev = if prev == pos {
+                    prev.saturating_sub(1)
+                } else {
+                    prev
+                };
                 if text.is_char_boundary(prev) {
                     text.remove(prev);
                     self.caret_pos = prev;
@@ -2063,8 +2203,8 @@ fn render_image_from_pixmap(pm: &sk::Pixmap) -> RenderImage {
     for pixel in buf.chunks_exact_mut(4) {
         pixel.swap(0, 2);
     }
-    let img = image::RgbaImage::from_raw(pm.width(), pm.height(), buf)
-        .expect("buffer sized to pixmap");
+    let img =
+        image::RgbaImage::from_raw(pm.width(), pm.height(), buf).expect("buffer sized to pixmap");
     let frame = image::Frame::new(img);
     RenderImage::new(smallvec::smallvec![frame])
 }
@@ -2149,7 +2289,8 @@ impl EntityInputHandler for MemeView {
         if let Some(pk) = &mut self.picker {
             if let Some(r) = range {
                 let end = pk.query.len().min(r.end);
-                pk.query.replace_range(pk.query.len().min(r.start)..end, text);
+                pk.query
+                    .replace_range(pk.query.len().min(r.start)..end, text);
             } else {
                 pk.query.push_str(text);
             }
@@ -2300,9 +2441,21 @@ impl Render for MemeView {
                     LayerKind::Text { text, style } => {
                         r.text.render(text, style).map(|rt| rt.font_size)
                     }
-                    LayerKind::Bubble { text, style, kind, w, h, .. } => {
+                    LayerKind::Bubble {
+                        text,
+                        style,
+                        kind,
+                        w,
+                        h,
+                        ..
+                    } => {
                         let ts = chonk_core::bubble::inner_text_layout(
-                            &mut r.text, *kind, text, style, *w, *h,
+                            &mut r.text,
+                            *kind,
+                            text,
+                            style,
+                            *w,
+                            *h,
                         )
                         .map(|(ts, _, _, _)| ts)
                         .unwrap_or_else(|| style.clone());
@@ -2323,9 +2476,7 @@ impl Render for MemeView {
             .iter()
             .enumerate()
             .filter(|(_, l)| {
-                l.slot_box.is_some()
-                    && l.visible
-                    && matches!(l.kind, LayerKind::Image { .. })
+                l.slot_box.is_some() && l.visible && matches!(l.kind, LayerKind::Image { .. })
             })
             .map(|(i, l)| (i, l.slot_box.unwrap().0, l.slot_box.unwrap().1))
             .collect();
@@ -2351,10 +2502,21 @@ impl Render for MemeView {
                 return None;
             };
             match &l.kind {
-                LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, .. } => {
+                LayerKind::Arrow {
+                    kind,
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    ctrl,
+                    ..
+                } => {
                     let t = &l.transform;
                     let sc = t.scale.max(0.01);
-                    let mut pts = vec![(t.x + x1 * sc, t.y + y1 * sc), (t.x + x2 * sc, t.y + y2 * sc)];
+                    let mut pts = vec![
+                        (t.x + x1 * sc, t.y + y1 * sc),
+                        (t.x + x2 * sc, t.y + y2 * sc),
+                    ];
                     if *kind == chonk_core::ArrowKind::Curved {
                         pts.push((t.x + ctrl.0 * sc, t.y + ctrl.1 * sc));
                     }
@@ -3430,8 +3592,7 @@ impl MemeView {
                 if this.end_file_drag() {
                     cx.notify();
                 }
-            }))
-            ;
+            }));
         if !slots.is_empty() {
             panel = panel.child(
                 div()
@@ -3665,7 +3826,11 @@ impl MemeView {
                     // Blend mode (, / . cycles the selected layer).
                     div()
                         .text_size(px(10.0))
-                        .text_color(rgb(if l.blend == chonk_core::BlendMode::Normal { th.dim } else { th.accent }))
+                        .text_color(rgb(if l.blend == chonk_core::BlendMode::Normal {
+                            th.dim
+                        } else {
+                            th.accent
+                        }))
                         .child(l.blend.short_name()),
                 )
                 .child(
@@ -3674,8 +3839,17 @@ impl MemeView {
                         .id(SharedString::from(format!("slot{i}")))
                         .cursor_pointer()
                         .text_size(px(10.0))
-                        .text_color(rgb(if l.slot.is_some() { th.accent } else { th.border }))
-                        .child(l.slot.as_ref().map(|s| format!("[{}]", s.name)).unwrap_or_else(|| "[ ]".into()))
+                        .text_color(rgb(if l.slot.is_some() {
+                            th.accent
+                        } else {
+                            th.border
+                        }))
+                        .child(
+                            l.slot
+                                .as_ref()
+                                .map(|s| format!("[{}]", s.name))
+                                .unwrap_or_else(|| "[ ]".into()),
+                        )
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.select(Some(i));
                             this.toggle_slot();
@@ -3688,12 +3862,7 @@ impl MemeView {
                         .w(px(40.0))
                         .h(px(4.0))
                         .bg(rgb(th.border))
-                        .child(
-                            div()
-                                .w(px(40.0 * l.opacity))
-                                .h(px(4.0))
-                                .bg(rgb(th.accent)),
-                        ),
+                        .child(div().w(px(40.0 * l.opacity)).h(px(4.0)).bg(rgb(th.accent))),
                 )
                 .child(
                     div()
@@ -3771,8 +3940,9 @@ impl MemeView {
                     .pb_2()
                     .children(self.palette.iter().enumerate().map(|(idx, c)| {
                         let c8 = c.to_color_u8();
-                        let hex =
-                            ((c8.red() as u32) << 16) | ((c8.green() as u32) << 8) | c8.blue() as u32;
+                        let hex = ((c8.red() as u32) << 16)
+                            | ((c8.green() as u32) << 8)
+                            | c8.blue() as u32;
                         div()
                             .id(SharedString::from(format!("swatch{idx}")))
                             .cursor_pointer()
@@ -3801,7 +3971,10 @@ impl MemeView {
         // Arrow-specific rows: shape, shaft width, color (picker).
         if let Some(i) = self.selected {
             if let Some(l) = self.doc.layers.get(i) {
-                if let LayerKind::Arrow { kind, width, rgba, .. } = &l.kind {
+                if let LayerKind::Arrow {
+                    kind, width, rgba, ..
+                } = &l.kind
+                {
                     panel = panel.child(
                         div()
                             .flex()
@@ -3884,10 +4057,12 @@ impl MemeView {
                                 )
                                 .id("pick-afill")
                                 .cursor_pointer()
-                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                    this.open_picker(PickerKind::Fill);
-                                    cx.notify();
-                                })),
+                                .on_click(cx.listener(
+                                    |this, _: &ClickEvent, _, cx| {
+                                        this.open_picker(PickerKind::Fill);
+                                        cx.notify();
+                                    },
+                                )),
                             ),
                     );
                 }
@@ -3906,8 +4081,7 @@ impl MemeView {
             }
             Some(i) => {
                 let l = &self.doc.layers[i];
-                let textlike =
-                    matches!(l.kind, LayerKind::Text { .. } | LayerKind::Bubble { .. });
+                let textlike = matches!(l.kind, LayerKind::Text { .. } | LayerKind::Bubble { .. });
                 let style = match &l.kind {
                     LayerKind::Text { style, .. } | LayerKind::Bubble { style, .. } => {
                         Some(style.clone())
@@ -4011,7 +4185,8 @@ impl MemeView {
                     );
                     // fill color
                     let f8 = st.fill.to_color_u8();
-                    let fhex = ((f8.red() as u32) << 16) | ((f8.green() as u32) << 8) | f8.blue() as u32;
+                    let fhex =
+                        ((f8.red() as u32) << 16) | ((f8.green() as u32) << 8) | f8.blue() as u32;
                     rows = rows.child(
                         div()
                             .flex()
@@ -4183,17 +4358,19 @@ impl MemeView {
                                     &th,
                                     48.0,
                                     match st.align {
-                                    chonk_core::TextAlign::Left => "left",
-                                    chonk_core::TextAlign::Center => "center",
+                                        chonk_core::TextAlign::Left => "left",
+                                        chonk_core::TextAlign::Center => "center",
                                         chonk_core::TextAlign::Right => "right",
                                     },
                                 )
                                 .id("pick-align")
                                 .cursor_pointer()
-                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                    this.open_picker(PickerKind::Align);
-                                    cx.notify();
-                                })),
+                                .on_click(cx.listener(
+                                    |this, _: &ClickEvent, _, cx| {
+                                        this.open_picker(PickerKind::Align);
+                                        cx.notify();
+                                    },
+                                )),
                             )
                             .child(
                                 div()
@@ -4282,12 +4459,11 @@ impl MemeView {
                                 &th,
                                 44.0,
                                 match l.transform.scale_y {
-                                    Some(sy) if (sy - l.transform.scale).abs() > 0.001 =>
-                                        format!(
-                                            "{:.0}x{:.0}%",
-                                            l.transform.scale * 100.0,
-                                            sy * 100.0
-                                        ),
+                                    Some(sy) if (sy - l.transform.scale).abs() > 0.001 => format!(
+                                        "{:.0}x{:.0}%",
+                                        l.transform.scale * 100.0,
+                                        sy * 100.0
+                                    ),
                                     _ => format!("{:.0}%", l.transform.scale * 100.0),
                                 },
                             ))
@@ -4315,7 +4491,11 @@ impl MemeView {
                                         cx.notify();
                                     })),
                             )
-                            .child(pvw(&th, 44.0, format!("{:.0}deg", l.transform.rotation_deg)))
+                            .child(pvw(
+                                &th,
+                                44.0,
+                                format!("{:.0}deg", l.transform.rotation_deg),
+                            ))
                             .child(
                                 div()
                                     .id("prop-rot-i")
@@ -4411,9 +4591,7 @@ impl MemeView {
                                         .text_size(px(11.0))
                                         .text_color(rgb(th.text))
                                         .child(if pk.query.is_empty() {
-                                            div()
-                                                .text_color(rgb(th.dim))
-                                                .child("type to filter |")
+                                            div().text_color(rgb(th.dim)).child("type to filter |")
                                         } else {
                                             div().child(format!("{}|", pk.query))
                                         }),
@@ -4464,7 +4642,10 @@ impl MemeView {
         let Some(i) = self.selected else { return };
         self.snapshot();
         match self.doc.layers.get_mut(i).map(|l| &mut l.kind) {
-            Some(chonk_core::LayerKind::Text { style, .. } | chonk_core::LayerKind::Bubble { style, .. }) => {
+            Some(
+                chonk_core::LayerKind::Text { style, .. }
+                | chonk_core::LayerKind::Bubble { style, .. },
+            ) => {
                 style.fill = c;
                 self.invalidate();
             }
@@ -4566,7 +4747,9 @@ impl MemeView {
             LayerKind::Text { style, .. } | LayerKind::Bubble { style, .. } => style,
             _ => return,
         };
-        let (c, w) = style.stroke.unwrap_or((sk::Color::from_rgba8(0, 0, 0, 255), 0.0));
+        let (c, w) = style
+            .stroke
+            .unwrap_or((sk::Color::from_rgba8(0, 0, 0, 255), 0.0));
         style.stroke = Some((c, (w + delta).clamp(0.0, 60.0)));
         self.invalidate();
     }
@@ -4619,12 +4802,24 @@ impl MemeView {
         {
             let cur = *kind;
             *kind = match (cur, dir) {
-                (chonk_core::bubble::BubbleKind::Speech, d) if d > 0 => chonk_core::bubble::BubbleKind::Thought,
-                (chonk_core::bubble::BubbleKind::Speech, _) => chonk_core::bubble::BubbleKind::Shout,
-                (chonk_core::bubble::BubbleKind::Thought, d) if d > 0 => chonk_core::bubble::BubbleKind::Shout,
-                (chonk_core::bubble::BubbleKind::Thought, _) => chonk_core::bubble::BubbleKind::Speech,
-                (chonk_core::bubble::BubbleKind::Shout, d) if d > 0 => chonk_core::bubble::BubbleKind::Speech,
-                (chonk_core::bubble::BubbleKind::Shout, _) => chonk_core::bubble::BubbleKind::Thought,
+                (chonk_core::bubble::BubbleKind::Speech, d) if d > 0 => {
+                    chonk_core::bubble::BubbleKind::Thought
+                }
+                (chonk_core::bubble::BubbleKind::Speech, _) => {
+                    chonk_core::bubble::BubbleKind::Shout
+                }
+                (chonk_core::bubble::BubbleKind::Thought, d) if d > 0 => {
+                    chonk_core::bubble::BubbleKind::Shout
+                }
+                (chonk_core::bubble::BubbleKind::Thought, _) => {
+                    chonk_core::bubble::BubbleKind::Speech
+                }
+                (chonk_core::bubble::BubbleKind::Shout, d) if d > 0 => {
+                    chonk_core::bubble::BubbleKind::Speech
+                }
+                (chonk_core::bubble::BubbleKind::Shout, _) => {
+                    chonk_core::bubble::BubbleKind::Thought
+                }
             };
             self.invalidate();
         }
@@ -4800,7 +4995,11 @@ impl MemeView {
             _ => None,
         };
         match p.kind {
-            PickerKind::Font => Some(FONTS.iter().position(|f| Some(*f) == style.map(|s| s.font_family.as_str()))?),
+            PickerKind::Font => Some(
+                FONTS
+                    .iter()
+                    .position(|f| Some(*f) == style.map(|s| s.font_family.as_str()))?,
+            ),
             PickerKind::Align => Some(match style?.align {
                 chonk_core::TextAlign::Left => 0,
                 chonk_core::TextAlign::Center => 1,
@@ -4935,14 +5134,17 @@ impl MemeView {
         }
         // Snapshot only once we know a change will actually happen.
         self.snapshot_tagged("legibility");
-        if let Some(LayerKind::Text { style, .. }) =
-            self.doc.layers.get_mut(i).map(|l| &mut l.kind)
+        if let Some(LayerKind::Text { style, .. }) = self.doc.layers.get_mut(i).map(|l| &mut l.kind)
         {
             style.fill = fill;
             style.stroke = Some((stroke, sw));
             self.status = Some(format!(
                 "legibility: {} outline {:.0}px",
-                if fill.red() > 0.5 { "light fill, dark" } else { "dark fill, light" },
+                if fill.red() > 0.5 {
+                    "light fill, dark"
+                } else {
+                    "dark fill, light"
+                },
                 sw
             ));
             self.invalidate_caption_edit(i, old_rect);
@@ -5036,7 +5238,10 @@ impl MemeView {
             .layout_size(&text_now, &style)
             .unwrap_or((dw * 0.9, lo * 1.2));
         if let Some(l) = self.doc.layers.get_mut(i) {
-            l.kind = LayerKind::Text { text: text_now, style };
+            l.kind = LayerKind::Text {
+                text: text_now,
+                style,
+            };
             l.transform.x = ((dw - tw) / 2.0).max(0.0);
             l.transform.y = (dh * 0.03).max(0.0);
             l.transform.scale = 1.0;
@@ -5071,9 +5276,11 @@ impl MemeView {
         // hair per press). The first size press releases the fit: adopt the
         // effective rendered size, drop the box, then scale normally.
         let effective = match self.doc.layers.get(i).map(|l| &l.kind) {
-            Some(LayerKind::Text { text, style }) if style.fit_box.is_some() => {
-                self.renderer.text.render(text, style).map(|rt| rt.font_size)
-            }
+            Some(LayerKind::Text { text, style }) if style.fit_box.is_some() => self
+                .renderer
+                .text
+                .render(text, style)
+                .map(|rt| rt.font_size),
             _ => None,
         };
         self.snapshot_tagged("fontsize");
@@ -5087,8 +5294,7 @@ impl MemeView {
             self.invalidate_caption_edit(i, old_rect);
             return;
         }
-        if let Some(LayerKind::Text { style, .. }) =
-            self.doc.layers.get_mut(i).map(|l| &mut l.kind)
+        if let Some(LayerKind::Text { style, .. }) = self.doc.layers.get_mut(i).map(|l| &mut l.kind)
         {
             let released = style.fit_box.take().is_some();
             if released {
@@ -5120,8 +5326,8 @@ impl MemeView {
         self.snapshot();
         // Ladder position lives on the layer (undo restores it with the
         // pixels); bump it up front so rapid presses walk the ladder.
-        let rung = (self.doc.layers[i].fry_depth as usize)
-            .min(chonk_core::fry::FRY_LADDER.len() - 1);
+        let rung =
+            (self.doc.layers[i].fry_depth as usize).min(chonk_core::fry::FRY_LADDER.len() - 1);
         self.doc.layers[i].fry_depth = self.doc.layers[i].fry_depth.saturating_add(1);
         let spec = chonk_core::fry::FRY_LADDER[rung];
         let name = chonk_core::fry::FRY_NAMES[rung];
@@ -5132,7 +5338,10 @@ impl MemeView {
             let fried = cx
                 .background_executor()
                 .spawn(async move {
-                    targets.iter().map(|pm| chonk_core::fry::fry(pm, &spec)).collect::<Vec<_>>()
+                    targets
+                        .iter()
+                        .map(|pm| chonk_core::fry::fry(pm, &spec))
+                        .collect::<Vec<_>>()
                 })
                 .await;
             let _ = me.update(cx, |v, cx| {
@@ -5230,11 +5439,14 @@ impl MemeView {
                 l.slot_box = None;
             } else {
                 let kind = match &l.kind {
-                    chonk_core::LayerKind::Text { .. }
-                    | chonk_core::LayerKind::Bubble { .. } => chonk_core::SlotKind::Text,
+                    chonk_core::LayerKind::Text { .. } | chonk_core::LayerKind::Bubble { .. } => {
+                        chonk_core::SlotKind::Text
+                    }
                     chonk_core::LayerKind::Image { .. }
                     | chonk_core::LayerKind::AnimatedImage { .. } => chonk_core::SlotKind::Image,
-                    chonk_core::LayerKind::Svg { .. } | chonk_core::LayerKind::Arrow { .. } => return,
+                    chonk_core::LayerKind::Svg { .. } | chonk_core::LayerKind::Arrow { .. } => {
+                        return;
+                    }
                 };
                 let mut n = 1;
                 let name = loop {
@@ -5248,10 +5460,7 @@ impl MemeView {
                 // Image slots remember their box so fills never drift.
                 if kind == chonk_core::SlotKind::Image {
                     if let Some((w0, h0)) = lsize {
-                        l.slot_box = Some((
-                            w0 * l.transform.scale,
-                            h0 * l.transform.sy(),
-                        ));
+                        l.slot_box = Some((w0 * l.transform.scale, h0 * l.transform.sy()));
                     }
                 }
             }
@@ -5269,7 +5478,7 @@ impl MemeView {
                     .position(|b| *b == l.blend)
                     .unwrap_or(0);
                 let n = chonk_core::BlendMode::CYCLE.len() as i64;
-                let next = (((pos as i64 + dir as i64).rem_euclid(n))) as usize;
+                let next = ((pos as i64 + dir as i64).rem_euclid(n)) as usize;
                 l.blend = chonk_core::BlendMode::CYCLE[next];
                 self.status = Some(format!("blend: {}", l.blend.short_name()));
                 self.invalidate();
@@ -5281,7 +5490,14 @@ impl MemeView {
     fn move_layer(&mut self, i: usize, dir: i32) {
         self.snapshot();
         let n = self.doc.layers.len();
-        let j = if dir > 0 { i + 1 } else { match i.checked_sub(1) { Some(j) => j, None => return } };
+        let j = if dir > 0 {
+            i + 1
+        } else {
+            match i.checked_sub(1) {
+                Some(j) => j,
+                None => return,
+            }
+        };
         if j >= n {
             return;
         }
@@ -5307,10 +5523,7 @@ fn main() {
                     ks.key,
                     ks.key_char,
                     ks.modifiers,
-                    ev.action
-                        .as_ref()
-                        .map(|_| "resolved")
-                        .unwrap_or("none"),
+                    ev.action.as_ref().map(|_| "resolved").unwrap_or("none"),
                     ev.context_stack,
                 );
             })
@@ -5332,19 +5545,19 @@ fn main() {
         // Optional file argument: chonk-app image.png|photo.jpg|anim.gif|art.svg
         if let Some(path) = std::env::args().nth(1) {
             let label = path.clone();
-            view.update(cx, |v, _window, _cx| {
-                match load_path(&mut v.doc, &path) {
-                    Ok(idx) => {
-                        v.select(idx);
-                        v.recomposite();
-                        v.status = Some(format!("loaded {}", label));
-                    }
-                    Err(e) => eprintln!("chonk: {e}"),
+            view.update(cx, |v, _window, _cx| match load_path(&mut v.doc, &path) {
+                Ok(idx) => {
+                    v.select(idx);
+                    v.recomposite();
+                    v.status = Some(format!("loaded {}", label));
                 }
-            }).ok();
+                Err(e) => eprintln!("chonk: {e}"),
+            })
+            .ok();
             view.update(cx, |_v, window, _cx| {
                 window.set_window_title(format!("Chonk — {label}").as_str());
-            }).ok();
+            })
+            .ok();
         }
         cx.bind_keys([
             KeyBinding::new("q", ToggleQuote, Some(CHONK_CTX)),
@@ -5421,7 +5634,8 @@ fn main() {
             KeyBinding::new("backspace", QueryBackspace, Some(CHONK_PICKER_CTX)),
         ]);
         // Focus the view so its key context is live from the first frame.
-        view.update(cx, |v, window, cx| window.focus(&v.focus_handle, cx)).ok();
+        view.update(cx, |v, window, cx| window.focus(&v.focus_handle, cx))
+            .ok();
         cx.activate(true);
     });
 }

@@ -70,7 +70,13 @@ impl TextEngine {
 
     /// Family names of the bundled set (for a font picker).
     pub fn bundled_families() -> &'static [&'static str] {
-        &["Anton", "Archivo Black", "Noto Sans", "Noto Serif", "Space Mono"]
+        &[
+            "Anton",
+            "Archivo Black",
+            "Noto Sans",
+            "Noto Serif",
+            "Space Mono",
+        ]
     }
 
     pub fn font_system(&self) -> &FontSystem {
@@ -114,9 +120,15 @@ impl TextEngine {
                 let Some(font) = self.font_system.get_font(g.font_id, g.font_weight) else {
                     continue;
                 };
-                let mut scaler =
-                    self.scale.builder(font.as_swash()).size(g.font_size).hint(false).build();
-                let Some(outline) = scaler.scale_outline(g.glyph_id) else { continue };
+                let mut scaler = self
+                    .scale
+                    .builder(font.as_swash())
+                    .size(g.font_size)
+                    .hint(false)
+                    .build();
+                let Some(outline) = scaler.scale_outline(g.glyph_id) else {
+                    continue;
+                };
                 let (ox, oy) = (g.x, run.line_y + g.y);
                 // swash outlines are y-up (font convention); tiny-skia is y-down.
                 let (pts, verbs) = (outline.points(), outline.verbs());
@@ -163,7 +175,11 @@ impl TextEngine {
 
     /// Render styled text into a tight pixmap (with room for stroke + shadow).
     /// Cached on (text, style): unchanged layers never re-rasterize.
-    pub fn render(&mut self, text: &str, style: &TextStyle) -> Option<std::sync::Arc<RenderedText>> {
+    pub fn render(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+    ) -> Option<std::sync::Arc<RenderedText>> {
         let key = cache_key(text, style);
         if let Some(hit) = self.cache.get(&key) {
             return Some(hit.clone());
@@ -183,7 +199,9 @@ impl TextEngine {
         self.cache_order.push_back(key);
         self.cache_bytes += bytes;
         while self.cache_bytes > CACHE_BUDGET {
-            let Some(old_key) = self.cache_order.pop_front() else { break };
+            let Some(old_key) = self.cache_order.pop_front() else {
+                break;
+            };
             if let Some(old) = self.cache.remove(&old_key) {
                 self.cache_bytes -= old.pixmap.width() as usize * old.pixmap.height() as usize * 4;
             }
@@ -311,16 +329,17 @@ impl TextEngine {
         let (tw, th) = (ix1 - ix0, iy1 - iy0);
         if tw < pw || th < ph {
             pm = pm.clone_rect(sk::IntRect::from_ltrb(
-                ix0 as i32,
-                iy0 as i32,
-                ix1 as i32,
-                iy1 as i32,
+                ix0 as i32, iy0 as i32, ix1 as i32, iy1 as i32,
             )?)?;
             left += ix0 as f32;
             top += iy0 as f32;
         }
 
-        Some(RenderedText { pixmap: pm, font_size, block_offset: (left, top) })
+        Some(RenderedText {
+            pixmap: pm,
+            font_size,
+            block_offset: (left, top),
+        })
     }
 
     /// Build a shaped cosmic-text Buffer for caret/hit-test geometry.

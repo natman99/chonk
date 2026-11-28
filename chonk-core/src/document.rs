@@ -15,7 +15,13 @@ pub struct Transform {
 
 impl Default for Transform {
     fn default() -> Self {
-        Self { x: 0.0, y: 0.0, scale: 1.0, scale_y: None, rotation_deg: 0.0 }
+        Self {
+            x: 0.0,
+            y: 0.0,
+            scale: 1.0,
+            scale_y: None,
+            rotation_deg: 0.0,
+        }
     }
 }
 
@@ -45,7 +51,13 @@ pub enum Background {
     Transparent,
     Solid(sk::Color),
     /// Linear gradient in canvas pixel coordinates (quote-card backgrounds).
-    LinearGradient { x1: f32, y1: f32, x2: f32, y2: f32, stops: Vec<(f32, sk::Color)> },
+    LinearGradient {
+        x1: f32,
+        y1: f32,
+        x2: f32,
+        y2: f32,
+        stops: Vec<(f32, sk::Color)>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -113,10 +125,19 @@ impl AnimatedImage {
 
 #[derive(Clone, Debug)]
 pub enum LayerKind {
-    Image { pixmap: sk::Pixmap },
-    AnimatedImage { image: AnimatedImage },
-    Svg { tree: usvg::Tree },
-    Text { text: String, style: TextStyle },
+    Image {
+        pixmap: sk::Pixmap,
+    },
+    AnimatedImage {
+        image: AnimatedImage,
+    },
+    Svg {
+        tree: usvg::Tree,
+    },
+    Text {
+        text: String,
+        style: TextStyle,
+    },
     /// Speech/thought/shout bubble: vector shape with auto-fit text.
     /// Box is (w, h) at (x, y); tail tip in box coordinates.
     Bubble {
@@ -266,7 +287,16 @@ pub enum SlotKind {
 
 impl Layer {
     pub fn new(kind: LayerKind) -> Self {
-        Self { kind, transform: Transform::default(), opacity: 1.0, visible: true, blend: BlendMode::Normal, slot: None, fry_depth: 0, slot_box: None }
+        Self {
+            kind,
+            transform: Transform::default(),
+            opacity: 1.0,
+            visible: true,
+            blend: BlendMode::Normal,
+            slot: None,
+            fry_depth: 0,
+            slot_box: None,
+        }
     }
 }
 
@@ -330,7 +360,10 @@ impl Document {
     }
 
     pub fn add_text(&mut self, text: impl Into<String>, style: TextStyle) -> &mut Layer {
-        self.add_layer(LayerKind::Text { text: text.into(), style })
+        self.add_layer(LayerKind::Text {
+            text: text.into(),
+            style,
+        })
     }
 
     /// Speech bubble at box (x, y, w, h) with the tail tip in box coords.
@@ -343,7 +376,14 @@ impl Document {
         h: f32,
         tail: (f32, f32),
     ) -> &mut Layer {
-        self.add_layer(LayerKind::Bubble { text: text.into(), style, kind, w, h, tail })
+        self.add_layer(LayerKind::Bubble {
+            text: text.into(),
+            style,
+            kind,
+            w,
+            h,
+            tail,
+        })
     }
 
     /// Add a meme arrow (tail -> head tip, layer-local coords).
@@ -356,7 +396,16 @@ impl Document {
         rgba: (u8, u8, u8, u8),
     ) -> &mut Layer {
         let ctrl = crate::arrow::default_ctrl(x1, y1, x2, y2);
-        self.add_layer(LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, width, rgba })
+        self.add_layer(LayerKind::Arrow {
+            kind,
+            x1,
+            y1,
+            x2,
+            y2,
+            ctrl,
+            width,
+            rgba,
+        })
     }
 
     /// Resize the canvas, clamping every layer back into bounds.

@@ -58,17 +58,24 @@ pub fn inner_text_layout(
     style: &TextStyle,
     w: f32,
     h: f32,
-) -> Option<(TextStyle, std::sync::Arc<crate::text::RenderedText>, f32, f32)> {
+) -> Option<(
+    TextStyle,
+    std::sync::Arc<crate::text::RenderedText>,
+    f32,
+    f32,
+)> {
     let w = w.max(20.0);
     let h = h.max(20.0);
     let stroke_w = (w.min(h) * 0.03).clamp(2.0, 10.0);
     // Starbursts have deep spikes: text must clear a much bigger margin
     // than the smooth-edged kinds or it collides with the outline.
-    let inset = w.min(h) * match kind {
-        BubbleKind::Shout => 0.30,
-        BubbleKind::Thought => 0.18,
-        BubbleKind::Speech => 0.12,
-    } + stroke_w;
+    let inset = w.min(h)
+        * match kind {
+            BubbleKind::Shout => 0.30,
+            BubbleKind::Thought => 0.18,
+            BubbleKind::Speech => 0.12,
+        }
+        + stroke_w;
     let iw = (w - inset * 2.0).max(10.0);
     let ih = (h - inset * 2.0).max(10.0);
     let tstyle = TextStyle {
@@ -111,7 +118,8 @@ pub fn render_bubble(
     // opposite the tail (visible for up/left tails; down-right tails have
     // no overhang, which is why the default looked fine).
     let pw = sw.ceil().max(1.0) as u32;
-    let ph = sh.ceil().max(1.0) as u32;    let mut pm = sk::Pixmap::new(pw, ph)?;
+    let ph = sh.ceil().max(1.0) as u32;
+    let mut pm = sk::Pixmap::new(pw, ph)?;
     let ox = -minx;
     let oy = -miny;
 
@@ -160,7 +168,13 @@ pub fn render_bubble(
 
     let mut paint = sk::Paint::default();
     paint.set_color_rgba8(255, 255, 255, 245);
-    pm.fill_path(&body, &paint, sk::FillRule::Winding, sk::Transform::from_translate(ox, oy), None);
+    pm.fill_path(
+        &body,
+        &paint,
+        sk::FillRule::Winding,
+        sk::Transform::from_translate(ox, oy),
+        None,
+    );
     let mut spaint = sk::Paint::default();
     spaint.set_color_rgba8(10, 10, 12, 255);
     spaint.anti_alias = true;
@@ -261,8 +275,16 @@ pub fn tail_base(w: f32, h: f32, r: f32, tail: (f32, f32), span: f32) -> ((f32, 
         return ((bx, h - r * 0.5), (bx + span, h - r * 0.5));
     }
     // Ray from the box center toward the tip: which edge does it cross?
-    let tx = if dx.abs() > 1e-6 { cx / dx.abs() } else { f32::MAX };
-    let ty = if dy.abs() > 1e-6 { cy / dy.abs() } else { f32::MAX };
+    let tx = if dx.abs() > 1e-6 {
+        cx / dx.abs()
+    } else {
+        f32::MAX
+    };
+    let ty = if dy.abs() > 1e-6 {
+        cy / dy.abs()
+    } else {
+        f32::MAX
+    };
     if ty <= tx {
         let ex = cx + dx * ty;
         let y = if dy > 0.0 { h - r * 0.5 } else { r * 0.5 };
@@ -335,8 +357,16 @@ pub fn aim_bubble(
         return Some((bx, by, (bw * 0.5, bh * 1.35)));
     }
     let (ux, uy) = (dx / len, dy / len);
-    let tx = if ux.abs() > 1e-6 { (bw * 0.5) / ux.abs() } else { f32::MAX };
-    let ty = if uy.abs() > 1e-6 { (bh * 0.5) / uy.abs() } else { f32::MAX };
+    let tx = if ux.abs() > 1e-6 {
+        (bw * 0.5) / ux.abs()
+    } else {
+        f32::MAX
+    };
+    let ty = if uy.abs() > 1e-6 {
+        (bh * 0.5) / uy.abs()
+    } else {
+        f32::MAX
+    };
     let ext = (bw.min(bh) * 0.35).clamp(24.0, 260.0);
     let reach = (tx.min(ty) + ext).min(len);
     // Tail tips are box-ORIGIN relative (render_bubble's convention).

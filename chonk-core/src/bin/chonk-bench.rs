@@ -26,7 +26,8 @@ fn procedural_image(w: u32, h: u32) -> sk::Pixmap {
 }
 
 fn busy_svg(shapes: usize) -> String {
-    let mut s = String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600">"#);
+    let mut s =
+        String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600">"#);
     let mut seed: u32 = 7;
     let mut rng = move || {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -75,7 +76,12 @@ fn main() {
         font_size: 160.0,
         fill: sk::Color::from_rgba8(255, 255, 255, 255),
         stroke: Some((sk::Color::from_rgba8(0, 0, 0, 255), 12.0)),
-        shadow: Some(Shadow { dx: 8.0, dy: 12.0, blur: 8.0, color: sk::Color::from_rgba8(0, 0, 0, 160) }),
+        shadow: Some(Shadow {
+            dx: 8.0,
+            dy: 12.0,
+            blur: 8.0,
+            color: sk::Color::from_rgba8(0, 0, 0, 160),
+        }),
         align: TextAlign::Center,
         max_width: Some(1700.0),
         fit_box: None,
@@ -84,7 +90,12 @@ fn main() {
         font_size: 96.0,
         fill: sk::Color::from_rgba8(20, 20, 20, 255),
         stroke: None,
-        shadow: Some(Shadow { dx: 2.0, dy: 3.0, blur: 4.0, color: sk::Color::from_rgba8(0, 0, 0, 120) }),
+        shadow: Some(Shadow {
+            dx: 2.0,
+            dy: 3.0,
+            blur: 4.0,
+            color: sk::Color::from_rgba8(0, 0, 0, 120),
+        }),
         align: TextAlign::Center,
         max_width: Some(1400.0),
         fit_box: Some((1400.0, 500.0)),
@@ -93,15 +104,30 @@ fn main() {
 
     let mut doc = Document::new(w, h);
     doc.background = Background::LinearGradient {
-        x1: 0.0, y1: 0.0, x2: w as f32, y2: h as f32,
-        stops: vec![(0.0, sk::Color::from_rgba8(40, 20, 90, 255)), (1.0, sk::Color::from_rgba8(220, 90, 40, 255))],
+        x1: 0.0,
+        y1: 0.0,
+        x2: w as f32,
+        y2: h as f32,
+        stops: vec![
+            (0.0, sk::Color::from_rgba8(40, 20, 90, 255)),
+            (1.0, sk::Color::from_rgba8(220, 90, 40, 255)),
+        ],
     };
     doc.add_layer(LayerKind::Image { pixmap: img_a });
     let l = doc.add_layer(LayerKind::Image { pixmap: img_b });
-    l.transform = chonk_core::Transform { x: 300.0, y: 100.0, scale: 0.6, scale_y: None, rotation_deg: 12.0 };
+    l.transform = chonk_core::Transform {
+        x: 300.0,
+        y: 100.0,
+        scale: 0.6,
+        scale_y: None,
+        rotation_deg: 12.0,
+    };
     l.opacity = 0.8;
     doc.add_layer(LayerKind::Svg { tree: tree.clone() });
-    doc.add_layer(LayerKind::Text { text: "CHONK MAXIMUM".into(), style: big_text });
+    doc.add_layer(LayerKind::Text {
+        text: "CHONK MAXIMUM".into(),
+        style: big_text,
+    });
     doc.add_layer(LayerKind::Text {
         text: "the quick brown fox jumps over the lazy dog, twice, for good measure".into(),
         style: quote_text,
@@ -117,15 +143,23 @@ fn main() {
         std::hint::black_box(chonk_core::svg::render(&tree));
     });
     timed("text render (160pt + stroke + shadow)", 20, || {
-        std::hint::black_box(r.text.render("CHONK MAXIMUM", &TextStyle {
-            font_size: 160.0,
-            fill: sk::Color::from_rgba8(255, 255, 255, 255),
-            stroke: Some((sk::Color::from_rgba8(0, 0, 0, 255), 12.0)),
-            shadow: Some(Shadow { dx: 8.0, dy: 12.0, blur: 8.0, color: sk::Color::from_rgba8(0, 0, 0, 160) }),
-            align: TextAlign::Center,
-            max_width: Some(1700.0),
-            ..TextStyle::default()
-        }));
+        std::hint::black_box(r.text.render(
+            "CHONK MAXIMUM",
+            &TextStyle {
+                font_size: 160.0,
+                fill: sk::Color::from_rgba8(255, 255, 255, 255),
+                stroke: Some((sk::Color::from_rgba8(0, 0, 0, 255), 12.0)),
+                shadow: Some(Shadow {
+                    dx: 8.0,
+                    dy: 12.0,
+                    blur: 8.0,
+                    color: sk::Color::from_rgba8(0, 0, 0, 160),
+                }),
+                align: TextAlign::Center,
+                max_width: Some(1700.0),
+                ..TextStyle::default()
+            },
+        ));
     });
     timed("text render (quote fit_box + wrap + shadow)", 20, || {
         std::hint::black_box(r.text.render(
@@ -133,7 +167,12 @@ fn main() {
             &TextStyle {
                 font_size: 96.0,
                 fill: sk::Color::from_rgba8(20, 20, 20, 255),
-                shadow: Some(Shadow { dx: 2.0, dy: 3.0, blur: 4.0, color: sk::Color::from_rgba8(0, 0, 0, 120) }),
+                shadow: Some(Shadow {
+                    dx: 2.0,
+                    dy: 3.0,
+                    blur: 4.0,
+                    color: sk::Color::from_rgba8(0, 0, 0, 120),
+                }),
                 align: TextAlign::Center,
                 max_width: Some(1400.0),
                 fit_box: Some((1400.0, 500.0)),
@@ -151,7 +190,9 @@ fn main() {
     for l in &doc.layers {
         match &l.kind {
             LayerKind::Image { pixmap } => {
-                let nl = blit_doc.add_layer(LayerKind::Image { pixmap: pixmap.clone() });
+                let nl = blit_doc.add_layer(LayerKind::Image {
+                    pixmap: pixmap.clone(),
+                });
                 nl.transform = l.transform;
                 nl.opacity = l.opacity;
             }
@@ -164,7 +205,9 @@ fn main() {
             }
             LayerKind::Text { text, style } => {
                 let rt = r.text.render(text, style).unwrap();
-                let nl = blit_doc.add_layer(LayerKind::Image { pixmap: rt.pixmap.clone() });
+                let nl = blit_doc.add_layer(LayerKind::Image {
+                    pixmap: rt.pixmap.clone(),
+                });
                 nl.transform = l.transform;
                 nl.opacity = l.opacity;
             }
@@ -190,11 +233,15 @@ fn main() {
     // The interactive path: a drag frame recomposites only the dragged
     // layer's dirty rect and overlays it on the cached full canvas.
     let mut base = r.composite(&blit_doc);
-    timed("drag frame 1080p (400x300 dirty rect + overlay)", 100, || {
-        let region = r.render_region(&blit_doc, 300, 100, 400, 300);
-        Renderer::overlay_region(&mut base, &region, 300, 100);
-        std::hint::black_box(&base);
-    });
+    timed(
+        "drag frame 1080p (400x300 dirty rect + overlay)",
+        100,
+        || {
+            let region = r.render_region(&blit_doc, 300, 100, 400, 300);
+            Renderer::overlay_region(&mut base, &region, 300, 100);
+            std::hint::black_box(&base);
+        },
+    );
     timed("drag frame 4K (600x400 dirty rect + overlay)", 60, || {
         let region = r.render_region(&doc4k, 300, 100, 600, 400);
         Renderer::overlay_region(&mut base, &region, 300, 100);

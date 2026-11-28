@@ -36,8 +36,10 @@ fn main() {
             }
             "--top" => top = true,
             "--font-size" => {
-                font_size =
-                    args.get(i + 1).and_then(|v| v.parse().ok()).unwrap_or(font_size);
+                font_size = args
+                    .get(i + 1)
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(font_size);
                 i += 1;
             }
             "-?" | "--help" => {
@@ -56,9 +58,7 @@ fn main() {
     }
     let input = positional.remove(0);
     let caption = positional.remove(0);
-    let out = out.unwrap_or_else(|| {
-        input.replace(".gif", "-captioned.gif")
-    });
+    let out = out.unwrap_or_else(|| input.replace(".gif", "-captioned.gif"));
 
     let bytes = std::fs::read(&input).expect("read input gif");
     let mut anim = load_gif(&bytes).expect("decode gif");
@@ -84,7 +84,6 @@ fn main() {
 
     let mut renderer = Renderer::new();
     let (frames, delays) = renderer.composite_animated(&doc);
-    std::fs::write(&out, export_gif(&frames, &delays).expect("encode gif"))
-        .expect("write output");
+    std::fs::write(&out, export_gif(&frames, &delays).expect("encode gif")).expect("write output");
     println!("wrote {out} ({} frames)", frames.len());
 }

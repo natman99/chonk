@@ -69,7 +69,11 @@ pub fn region_stats(pm: &sk::Pixmap, x: u32, y: u32, w: u32, h: u32) -> RegionSt
     RegionStats {
         mean_lum: mean,
         lum_variance: var,
-        edge_energy: if en > 0 { (edges / en as f64) as f32 } else { 0.0 },
+        edge_energy: if en > 0 {
+            (edges / en as f64) as f32
+        } else {
+            0.0
+        },
     }
 }
 
@@ -102,11 +106,7 @@ pub fn auto_stroke_width(font_size: f32) -> f32 {
 
 /// Insert explicit line breaks so wrapped lines come out near-equal width
 /// (kills the orphan last line). Returns None if nothing to wrap.
-pub fn balanced_wrap(
-    engine: &mut TextEngine,
-    text: &str,
-    style: &TextStyle,
-) -> Option<String> {
+pub fn balanced_wrap(engine: &mut TextEngine, text: &str, style: &TextStyle) -> Option<String> {
     let max_w = style.max_width?;
     if text.contains('\n') || !text.contains(' ') {
         return None;
@@ -120,7 +120,12 @@ pub fn balanced_wrap(
     no_wrap.fit_box = None;
     let widths: Vec<f32> = words
         .iter()
-        .map(|w| engine.layout_size(w, &no_wrap).map(|(w, _)| w).unwrap_or(0.0))
+        .map(|w| {
+            engine
+                .layout_size(w, &no_wrap)
+                .map(|(w, _)| w)
+                .unwrap_or(0.0)
+        })
         .collect();
     let space = engine
         .layout_size("a a", &no_wrap)
@@ -214,8 +219,7 @@ pub fn best_placement(
                 (cw.ceil()) as u32,
                 (ch.ceil()) as u32,
             );
-            busy[(cy * cols + cx) as usize] =
-                s.edge_energy * 3.0 + s.lum_variance * 6.0;
+            busy[(cy * cols + cx) as usize] = s.edge_energy * 3.0 + s.lum_variance * 6.0;
         }
     }
     // Integral image for fast rect sums.

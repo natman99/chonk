@@ -1,7 +1,10 @@
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping};
 
 fn trace_n(db: &fontdb::Database, id: fontdb::ID) {
-    let Some((source, index)) = db.face_source(id) else { println!("  no source"); return };
+    let Some((source, index)) = db.face_source(id) else {
+        println!("  no source");
+        return;
+    };
     let bytes: Vec<u8> = match &source {
         fontdb::Source::File(p) => std::fs::read(p).unwrap(),
         fontdb::Source::Binary(b) | fontdb::Source::SharedFile(_, b) => (**b).as_ref().to_vec(),

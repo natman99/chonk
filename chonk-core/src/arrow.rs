@@ -33,7 +33,10 @@ pub fn default_ctrl(x1: f32, y1: f32, x2: f32, y2: f32) -> (f32, f32) {
     let (dx, dy) = (x2 - x1, y2 - y1);
     let len = (dx * dx + dy * dy).sqrt().max(1.0);
     let bow = len * 0.25;
-    ((x1 + x2) * 0.5 - dy / len * bow, (y1 + y2) * 0.5 + dx / len * bow)
+    (
+        (x1 + x2) * 0.5 - dy / len * bow,
+        (y1 + y2) * 0.5 + dx / len * bow,
+    )
 }
 
 fn ctrl_of(kind: ArrowKind, x1: f32, y1: f32, x2: f32, y2: f32, ctrl: (f32, f32)) -> (f32, f32) {
@@ -183,7 +186,13 @@ pub fn render_arrow(
     head.line_to(bx - dx * hl - px * hw, by - dy * hl - py * hw);
     head.close();
     if let Some(head) = head.finish() {
-        pm.fill_path(&head, &paint, sk::FillRule::Winding, sk::Transform::default(), None);
+        pm.fill_path(
+            &head,
+            &paint,
+            sk::FillRule::Winding,
+            sk::Transform::default(),
+            None,
+        );
     }
     Some(pm)
 }

@@ -57,7 +57,11 @@ impl Default for Params {
     /// every real face down to ~40px in a 640px frame; the floral-shirt
     /// false positive on basketball2 needs min_neighbors >= 5.
     fn default() -> Self {
-        Self { stride: 4, min_neighbors: 4, verify_eyes: true }
+        Self {
+            stride: 4,
+            min_neighbors: 4,
+            verify_eyes: true,
+        }
     }
 }
 
@@ -106,7 +110,9 @@ pub struct Cascade {
 /// OpenCV FileStorage writes floats like "-1." / "2.5e-03"; Rust's parser
 /// accepts "-1" but be defensive about a bare trailing dot.
 fn flt(t: &str) -> Result<f32, String> {
-    t.trim().parse::<f32>().map_err(|e| format!("bad float {t:?}: {e}"))
+    t.trim()
+        .parse::<f32>()
+        .map_err(|e| format!("bad float {t:?}: {e}"))
 }
 
 /// The enclosing named section of the path stack, if any.
@@ -136,7 +142,6 @@ impl Cascade {
         // Tree accumulation (inside <weakClassifiers>).
         let mut nodes: Vec<DTreeNode> = Vec::new();
         let mut leaves: Vec<f32> = Vec::new();
-
 
         loop {
             match rd.read_event().map_err(|e| e.to_string())? {
@@ -194,7 +199,9 @@ impl Cascade {
                         match path.last().map(String::as_str) {
                             Some("features") => {
                                 if !cur_rects.is_empty() {
-                                    features.push(Feature { rects: std::mem::take(&mut cur_rects) });
+                                    features.push(Feature {
+                                        rects: std::mem::take(&mut cur_rects),
+                                    });
                                 }
                             }
                             Some("weakClassifiers") => {
@@ -204,7 +211,10 @@ impl Cascade {
                                 });
                             }
                             Some("stages") => {
-                                stages.push(Stage { thr: stage_thr, trees: std::mem::take(&mut trees) });
+                                stages.push(Stage {
+                                    thr: stage_thr,
+                                    trees: std::mem::take(&mut trees),
+                                });
                                 stage_thr = 0.0;
                             }
                             _ => {}
@@ -559,7 +569,11 @@ pub fn detect_faces_with(img: &image::DynamicImage, max_dim: u32, p: &Params) ->
         });
     }
 
-    faces.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    faces.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     faces
 }
 
@@ -586,7 +600,13 @@ pub fn eye_candidates(
     let sq = squared_integral(&gray);
     let sq_w = (gray.width() as i32 + 1) as usize;
     let (fw, fh) = (img.width() as i32, img.height() as i32);
-    let scan = Scan { sum: &sum, sq: &sq, sq_w, fw, fh };
+    let scan = Scan {
+        sum: &sum,
+        sq: &sq,
+        sq_w,
+        fw,
+        fh,
+    };
     let cands = scan.candidates(eye_cascade(), roi, min_size, max_size, stride);
     group(&cands, 1)
         .into_iter()
