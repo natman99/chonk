@@ -35,6 +35,7 @@ GIF exports animate when the document contains an animated layer.
 | Toggle quote-card mode | `Q` |
 | Add caption | `T` then **click where you want it** (`Esc` cancels) |
 | Add speech bubble | `B` then click (`Esc` cancels); cycle speech/thought/shout in the properties panel |
+| Aim bubble at a face | `A` with a bubble selected — tail points at the nearest detected face, body dodges it (`B` does this automatically once faces are known) |
 | Label something (arrow + caption) | `V` then click the thing; drag the endpoint squares to re-aim (curved arrows get a third, dim Bezier handle) |
 | Copy / paste layer | `Ctrl+C` / `Ctrl+V` (in-app clipboard) |
 | Paste files/image/text | `Ctrl+V` with empty in-app clipboard |

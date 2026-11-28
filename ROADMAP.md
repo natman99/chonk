@@ -99,17 +99,30 @@ live at reduced resolution, baked at full res on export.
 
 ## Cluster 4 — Smart placement engine (the "pop" cluster) — DONE (core: smart.rs)
 One analysis pass per image, several consumers. All on the worker.
-- [U] Face + eye detection: pure Rust first (e.g. `frankenstein`/Viola-Jones
-  OpenCV-style cascade port, or `face-detection` crate); ONNX (ort +
-  ultra-light YOLO-face/UltraFace ~250KB) if pure-Rust quality disappoints.
+- [x] Face + eye detection: pure-Rust Viola-Jones evaluator (face.rs) over
+  the bundled OpenCV `frontalface_alt2` cascade (BSD, 20 stages/2094
+  features), parsed with quick-xml — faithful OpenCV semantics (variance
+  normalization, padded sum images, groupRects3 grouping). Face candidates
+  are then verified with the bundled `haarcascade_eye` cascade in the
+  face's upper box (skipped below 80px, where eyes fall under the 20px
+  eye window). Swept on OpenCV sample probes: keeps every real face down
+  to ~40px in a 640px frame and rejects the floral-shirt and cartoon
+  false positives; ~90-170ms/frame. ONNX (ort + UltraFace) stays the
+  fallback behind the same API if quality ever disappoints.
 - [U] Busy/high-contrast area detection: saliency proxy = local variance +
   edge density (Sobel) on a downsampled grid. Pure Rust, ~100 lines.
 - [U] Low-contrast text zones → auto text adjustment: sample the region
   under the caption; pick fill/stroke for max WCAG-ish contrast; nudge
   toward outline-only when background is busy.
 - Consumers (all read the same analysis cache):
-  - [U] Smart speech-bubble/quote placement around faces (bubble tail
-    points at nearest face; avoids busy zones).
+  - [x] Smart speech-bubble placement around faces: `bubble::aim_bubble`
+    points the tail at the nearest face and pushes the body out of the
+    face rect along its smallest penetration (canvas-clamped); `render_bubble`
+    anchors the tail base on whichever edge the tip exits, so an upward
+    tail can't spike through the body. App: `B` aims automatically (faces
+    detected on the background executor, cached per pixmap fingerprint),
+    `A` re-scans and aims the selected bubble. Still open: avoiding busy
+    (saliency) zones, and the same treatment for quote placement.
   - [U] One-click classic meme layouts (top/bottom caption zones chosen by
     content, not blind placement).
   - [U] Caption placement suggestions (ghost preview + Tab to accept).
@@ -233,10 +246,10 @@ aware line breaking. Do this BEFORE Cluster 6-warp and 7-glyph-explosion.
    `I` impact mode — ALL CAPS + balanced wrap + binary-search auto-size
    to 90%w/35%h + white/black + top band, all snapshot+region-invalidated).
 5. **Face detection + bubble layers + label-this + smart placement**
-   (4-full, 11). Partially DONE: bubble layers (B, corner-resize, kind
-   cycling, .chonk roundtrip) and label-this (`V` + click, endpoint
-   handles, bezier bow) landed. Remaining: face/eye detection,
-   auto-tail-to-face, face-dodging bubble placement.
+   (4-full, 11): DONE. Bubble layers (B, corner-resize, kind cycling,
+   .chonk roundtrip), label-this (`V` + click, endpoint handles, bezier
+   bow), and face-aware placement (pure-Rust face+eye cascades,
+   auto-tail-to-face, face-dodging body).
 6. **Per-glyph text model** (8) → **warping, per-char styling** (6-warp, 5).
 7. **Segmentation cutouts + editable contours** (6).
 8. **Motion effects + GIF timeline** (7).

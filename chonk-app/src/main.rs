@@ -25,6 +25,7 @@ actions!(
         Redo,
         AddText,
         AddBubble,
+        AimAtFace,
         AddArrow,
         DeleteLayer,
         NudgeUp,
@@ -297,6 +298,13 @@ struct MemeView {
     pending_bubble_place: bool,
     /// V armed: the next canvas click drops an arrow + label there.
     pending_arrow_place: bool,
+    /// Cached face boxes: (media layer index, pixmap fingerprint, faces in
+    /// that layer's NATIVE pixel coordinates). Derived data — recomputed
+    /// when the fingerprint changes, never stored in the Document.
+    face_cache: Option<(usize, u64, Vec<chonk_core::face::Face>)>,
+    /// A bubble was placed while face detection was still running; aim
+    /// its tail at a face when the results land.
+    pending_bubble_aim: Option<usize>,
     /// Dragging an arrow endpoint: (layer, endpoint 0=tail 1=head).
     arrow_drag: Option<(usize, u8)>,
     /// Open properties picker (search + option list in the sidebar).
@@ -669,6 +677,8 @@ impl MemeView {
             pending_text_place: false,
             pending_bubble_place: false,
             pending_arrow_place: false,
+            face_cache: None,
+            pending_bubble_aim: None,
             arrow_drag: None,
             picker: None,
             text_undo: Vec::new(),
@@ -1006,7 +1016,7 @@ impl MemeView {
         }
     }
 
-    fn place_bubble_at(&mut self, dx: f32, dy: f32) {
+    fn place_bubble_at(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
         self.pending_bubble_place = false;
         self.snapshot();
         let bw = (self.doc.width as f32 * 0.4).clamp(160.0, 900.0);
@@ -1033,7 +1043,186 @@ impl MemeView {
         self.selected = Some(self.doc.layers.len() - 1);
         self.caret_pos = 0;
         self.edit_mode = true;
+        // Smart placement: point the tail at a face and keep the body off
+        // it. Detection runs on the background executor; if it hasn't run
+        // yet, the bubble is aimed when the results land.
+        let idx = self.doc.layers.len() - 1;
+        if self.refresh_faces(cx, false) {
+            self.aim_bubble_at_face(idx);
+        } else if self.face_target_layer().is_some() {
+            self.pending_bubble_aim = Some(idx);
+        }
         self.recomposite();
+    }
+
+    /// The media layer faces should be computed for: the largest visible
+    /// image/animated layer by display area.
+    fn face_target_layer(&self) -> Option<usize> {
+        let mut best: Option<(usize, f64)> = None;
+        for (i, l) in self.doc.layers.iter().enumerate() {
+            if !l.visible {
+                continue;
+            }
+            let pm = match &l.kind {
+                chonk_core::LayerKind::Image { pixmap } => Some(pixmap),
+                chonk_core::LayerKind::AnimatedImage { image } => image.frames.first(),
+                _ => None,
+            };
+            let Some(pm) = pm else { continue };
+            let area = pm.width() as f64
+                * pm.height() as f64
+                * (l.transform.scale.max(0.0) as f64)
+                * (l.transform.sy().max(0.0) as f64);
+            if best.is_none_or(|(_, a)| area > a) {
+                best = Some((i, area));
+            }
+        }
+        best.map(|(i, _)| i)
+    }
+
+    /// Cheap pixmap identity: size + a strided byte sample, so a deep-fry
+    /// (same size, new pixels) invalidates the face cache.
+    fn pixmap_fingerprint(pm: &sk::Pixmap) -> u64 {
+        fn mix(h: &mut u64, b: u64) {
+            *h ^= b;
+            *h = h.wrapping_mul(0x100_0000_01b3);
+        }
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        mix(&mut h, pm.width() as u64);
+        mix(&mut h, pm.height() as u64);
+        let d = pm.data();
+        let step = (d.len() / 257).max(1);
+        let mut i = 0;
+        while i < d.len() {
+            mix(&mut h, d[i] as u64);
+            i += step;
+        }
+        h
+    }
+
+    /// Ensure face_cache is fresh for the largest media layer. Returns
+    /// true when faces are already cached; otherwise runs detection on
+    /// the background executor (never the UI thread) and aims any pending
+    /// bubble when the results land.
+    fn refresh_faces(&mut self, cx: &mut Context<Self>, force: bool) -> bool {
+        let Some(i) = self.face_target_layer() else {
+            return false;
+        };
+        let pm = match &self.doc.layers[i].kind {
+            chonk_core::LayerKind::Image { pixmap } => pixmap.clone(),
+            chonk_core::LayerKind::AnimatedImage { image } => match image.frames.first() {
+                Some(p) => p.clone(),
+                None => return false,
+            },
+            _ => return false,
+        };
+        let fp = Self::pixmap_fingerprint(&pm);
+        if !force
+            && self
+                .face_cache
+                .as_ref()
+                .is_some_and(|(li, f, _)| *li == i && *f == fp)
+        {
+            return true;
+        }
+        if pm.width() < 40 || pm.height() < 40 {
+            return false;
+        }
+        let rgba = pm.data().to_vec();
+        let (w, h) = (pm.width(), pm.height());
+        self.busy = true;
+        self.status = Some("finding faces...".into());
+        let me = cx.entity().downgrade();
+        cx.spawn(async move |_this, cx: &mut AsyncApp| {
+            let faces = cx
+                .background_executor()
+                .spawn(async move {
+                    chonk_core::face::detect_faces_rgba(w, h, &rgba, 640)
+                })
+                .await;
+            let _ = me.update(cx, |v, cx| {
+                v.busy = false;
+                let n = faces.len();
+                v.face_cache = Some((i, fp, faces));
+                v.status = Some(format!("found {n} face(s)"));
+                if let Some(b) = v.pending_bubble_aim.take() {
+                    v.aim_bubble_at_face(b);
+                }
+                v.invalidate();
+                cx.notify();
+            });
+        })
+        .detach();
+        false
+    }
+
+    /// Point the bubble's tail at the nearest cached face, and shove the
+    /// body off the face if it covers it.
+    fn aim_bubble_at_face(&mut self, idx: usize) {
+        let Some((li, _, faces)) = self.face_cache.clone() else {
+            return;
+        };
+        if faces.is_empty() {
+            return;
+        }
+        let Some(bl) = self.doc.layers.get(idx) else {
+            return;
+        };
+        let (bw, bh) = match bl.kind {
+            chonk_core::LayerKind::Bubble { w, h, .. } => (w, h),
+            _ => return,
+        };
+        let (bx, by) = (bl.transform.x, bl.transform.y);
+        // Face rects in doc coordinates via the media layer transform.
+        let (sx, sy, lox, loy) = match self.doc.layers.get(li) {
+            Some(l) => (
+                l.transform.scale.max(0.0),
+                l.transform.sy().max(0.0),
+                l.transform.x,
+                l.transform.y,
+            ),
+            None => (1.0, 1.0, 0.0, 0.0),
+        };
+        let faces: Vec<(f32, f32, f32, f32)> = faces
+            .iter()
+            .map(|f| (lox + f.x * sx, loy + f.y * sy, f.w * sx, f.h * sy))
+            .collect();
+        let Some((nx, ny, tail)) = chonk_core::bubble::aim_bubble(
+            bx,
+            by,
+            bw,
+            bh,
+            &faces,
+            self.doc.width as f32,
+            self.doc.height as f32,
+        ) else {
+            return;
+        };
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            l.transform.x = nx;
+            l.transform.y = ny;
+            if let chonk_core::LayerKind::Bubble { tail: t, .. } = &mut l.kind {
+                *t = tail;
+            }
+        }
+        self.status = Some("bubble aimed at face".into());
+    }
+
+    /// A: force a face re-scan and aim the selected bubble at the result.
+    fn aim_at_face(&mut self, cx: &mut Context<Self>) {
+        let Some(sel) = self.selected else {
+            self.status = Some("select a bubble first".into());
+            return;
+        };
+        if !matches!(self.doc.layers[sel].kind, chonk_core::LayerKind::Bubble { .. }) {
+            self.status = Some("select a bubble first".into());
+            return;
+        }
+        if self.refresh_faces(cx, true) {
+            self.aim_bubble_at_face(sel);
+        } else {
+            self.pending_bubble_aim = Some(sel);
+        }
     }
 
     /// Ctrl+C: copy the selected layer into the in-app clipboard. The
@@ -2307,6 +2496,10 @@ impl Render for MemeView {
                 this.add_bubble();
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &AimAtFace, _window, cx| {
+                this.aim_at_face(cx);
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &ClosePicker, _window, cx| {
                 this.picker = None;
                 cx.notify();
@@ -2393,7 +2586,7 @@ impl Render for MemeView {
                             return;
                         }
                         if this.pending_bubble_place {
-                            this.place_bubble_at(dx, dy);
+                            this.place_bubble_at(dx, dy, cx);
                             cx.notify();
                             return;
                         }
@@ -5014,6 +5207,8 @@ fn main() {
             KeyBinding::new("t", AddText, Some(CHONK_CTX)),
             // Speech bubble: arms click-to-place, like T for captions.
             KeyBinding::new("b", AddBubble, Some(CHONK_CTX)),
+            // Point the selected bubble's tail at the nearest face.
+            KeyBinding::new("a", AimAtFace, Some(CHONK_CTX)),
             KeyBinding::new("v", AddArrow, Some(CHONK_CTX)),
             KeyBinding::new("delete", DeleteLayer, Some(CHONK_CTX)),
             KeyBinding::new("backspace", DeleteLayer, Some(CHONK_CTX)),
