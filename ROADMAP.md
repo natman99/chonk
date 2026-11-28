@@ -79,11 +79,12 @@ live at reduced resolution, baked at full res on export.
   its own max-height + internal scroll so a long blend list can't push
   the search box out of view.
   path so undo and perf stay uniform.
-- [U] Manual text boxes (user's end goal): corner-drag handles on the caption
-  selection outline set a rect; the text auto-fits inside it (fit_box = box).
-  Anchor-corner-stable resize, live re-fit on typing/size changes, release
-  back to fixed pt via panel toggle. Natural pairing with the properties
-  panel's "fit to box" row and the same selection-outline plumbing.
+- [U] Manual text boxes (user's end goal): DONE — corner-drag handles on the
+  caption selection outline set a rect; the text auto-fits inside it
+  (fit_box + max_width driven by the box, relative drag, anchor-corner
+  stable, box-aware outline/handles/hit-area). +/- releases the fit back to
+  a fixed pt (undo restores). Handles extended to media layers
+  (aspect-locked drag, shift frees).
 - [U] Per-layer blend mode (tiny-skia has full Porter-Duff + separable
   blend modes natively — cheap win, big aesthetic range: Multiply for
   watermarks, Screen for glows, Difference for fry).
@@ -91,8 +92,10 @@ live at reduced resolution, baked at full res on export.
   has rotation? verify) and flip.
 - [A] Layer groups/folders (needed once effects stacks + bubbles multiply).
 - [A] Per-layer mask (paint-to-hide) — pairs with cutouts (Cluster 6).
-- [A] Snap guides + alignment (edges/centers) — meme layouts are centered;
-  make "correct" the default, not the user's job.
+- [A] Snap guides + alignment (edges/centers): DONE — targets gathered at
+  drag start (canvas + layer edges/centers), zoom-independent window-px
+  threshold, accent guide lines, Alt = free-move escape hatch, snaps
+  accumulate into a free position so held snaps don't eat motion.
 
 ## Cluster 4 — Smart placement engine (the "pop" cluster) — DONE (core: smart.rs)
 One analysis pass per image, several consumers. All on the worker.
@@ -230,7 +233,10 @@ aware line breaking. Do this BEFORE Cluster 6-warp and 7-glyph-explosion.
    `I` impact mode — ALL CAPS + balanced wrap + binary-search auto-size
    to 90%w/35%h + white/black + top band, all snapshot+region-invalidated).
 5. **Face detection + bubble layers + label-this + smart placement**
-   (4-full, 11).
+   (4-full, 11). Partially DONE: bubble layers (B, corner-resize, kind
+   cycling, .chonk roundtrip) and label-this (`V` + click, endpoint
+   handles, bezier bow) landed. Remaining: face/eye detection,
+   auto-tail-to-face, face-dodging bubble placement.
 6. **Per-glyph text model** (8) → **warping, per-char styling** (6-warp, 5).
 7. **Segmentation cutouts + editable contours** (6).
 8. **Motion effects + GIF timeline** (7).

@@ -60,15 +60,21 @@ Planned / Tested-out come below. Perf numbers live in PERFORMANCE.md.
       the open doc has slots — text slots click into canvas editing, image
       slots are click-to-pick + drop targets (fill_image keeps layout),
       one-click EXPORT. Web meme-maker UX, as queued.
-- [ ] Manual text boxes (user's end goal for caption sizing): drag the caption's
-      corner handles to set a rect, and the text auto-fits inside it (fit_box
-      driven by the box, not a fixed demo constant). Design sketch: selection
-      outline grows 4 corner handles (drag = resize box, snap to doc edges
-      optional); dragging a handle sets style.fit_box = box size and keeps
-      x/y stable on the anchor corner; +/- and typing re-fit live inside the
-      box; double-click a handle (or the properties panel toggle) releases the
-      fit back to a fixed pt size. This subsumes today's implicit fit_box and
-      the fit-release behavior; the properties panel gets a "fit to box" row.
+- [x] Manual text boxes (user's end goal for caption sizing): corner-drag
+      handles on the caption selection outline (constant 9px window size +
+      grab radius at any zoom), relative drag (no snap-to-cursor), opposite
+      corner anchors, sets style.fit_box + max_width so wrapping follows the
+      box, font_size raised to the fit-search ceiling only after the box is
+      adopted. Box-aware layer_size_of keeps outline/handles/hit-area on the
+      box, not the ~20%-smaller ink. +/- releases the fit (adopts effective
+      rendered size, undo restores). Handles extended to media layers
+      (aspect-locked drag, shift frees).
+- [x] Snap guides + alignment: drag gathers snap targets (canvas edges/
+      centers + other layers' edges/centers) at drag START, window-px
+      threshold / view_disp so it's zoom-independent; accent guide lines
+      while a snap holds, cleared on every drag-end path; Alt = free move.
+      Snaps accumulate into a free position so a held snap never eats
+      mouse motion.
 - [x] In-app text editing (v1): Enter edits the selected caption live on the
       canvas (EntityInputHandler + chonk-edit key context; append/backspace,
       IME commits).
