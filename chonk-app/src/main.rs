@@ -830,7 +830,8 @@ impl MemeView {
             Self::meme_doc()
         };
         self.drag = None;
-        self.selected = None;
+        self.select(None);
+        self.sync_layer_state();
         self.recomposite();
     }
 
@@ -868,7 +869,7 @@ impl MemeView {
             l.transform.x = dx - MW / 2.0;
             l.transform.y = dy - FS * 0.6;
         }
-        self.selected = Some(self.doc.layers.len() - 1);
+        self.select(Some(self.doc.layers.len() - 1));
         // Go straight into editing: an empty caption shows its placeholder
         // box and is pruned if left empty on finish (no ghost layers).
         self.caret_pos = 0;
@@ -932,7 +933,7 @@ impl MemeView {
             l.transform.x = tail.0 - MW / 2.0;
             l.transform.y = tail.1 - FS * 0.4;
         }
-        self.selected = Some(self.doc.layers.len() - 1);
+        self.select(Some(self.doc.layers.len() - 1));
         self.caret_pos = 0;
         self.edit_mode = true;
         self.recomposite();
@@ -1040,7 +1041,7 @@ impl MemeView {
             l.transform.x = x;
             l.transform.y = y;
         }
-        self.selected = Some(self.doc.layers.len() - 1);
+        self.select(Some(self.doc.layers.len() - 1));
         self.caret_pos = 0;
         self.edit_mode = true;
         // Smart placement: point the tail at a face and keep the body off
@@ -1243,7 +1244,7 @@ impl MemeView {
             l.transform.x += 20.0;
             l.transform.y += 20.0;
             self.doc.layers.push(l);
-            self.selected = Some(self.doc.layers.len() - 1);
+            self.select(Some(self.doc.layers.len() - 1));
             self.status = Some("layer pasted".into());
             self.recomposite();
             return;
@@ -1264,7 +1265,7 @@ impl MemeView {
                         }
                         match load_path(&mut self.doc, &p.to_string_lossy()) {
                             Ok(idx) => {
-                                self.selected = idx;
+                                self.select(idx);
                                 loaded += 1;
                             }
                             Err(e) => self.status = Some(format!("paste failed: {e}")),
@@ -1294,7 +1295,7 @@ impl MemeView {
                                     self.doc.set_size(w, h);
                                 }
                             }
-                            self.selected = Some(idx); // images enter below captions
+                            self.select(Some(idx)); // images enter below captions
                             loaded += 1;
                         }
                         Err(e) => self.status = Some(format!("paste failed: {e}")),
@@ -1309,7 +1310,7 @@ impl MemeView {
                         }
                         match load_path(&mut self.doc, &t) {
                             Ok(idx) => {
-                                self.selected = idx;
+                                self.select(idx);
                                 loaded += 1;
                             }
                             Err(e) => self.status = Some(format!("paste failed: {e}")),
@@ -1331,7 +1332,7 @@ impl MemeView {
                                 ..TextStyle::default()
                             },
                         );
-                        self.selected = Some(self.doc.layers.len() - 1);
+                        self.select(Some(self.doc.layers.len() - 1));
                         loaded += 1;
                     }
                 }
@@ -1365,6 +1366,46 @@ impl MemeView {
         self.last_snap_tag = Some(tag);
     }
 
+    /// The ONLY way `selected` should change. Clamped to the live layer
+    /// count: a stale index (layer removed under it, doc replaced) must
+    /// degrade to "nothing selected", never crash a later render. Debug
+    /// builds log the clamp so the leaking call site can be found.
+    fn select(&mut self, i: Option<usize>) {
+        let clamped = i.filter(|x| *x < self.doc.layers.len());
+        if cfg!(debug_assertions) && clamped != i {
+            eprintln!(
+                "chonk: dropped stale layer index {i:?} (doc has {} layers)\n{}",
+                self.doc.layers.len(),
+                std::backtrace::Backtrace::force_capture()
+            );
+        }
+        self.selected = clamped;
+    }
+
+    /// Drop every index-keyed view field that no longer points at a real
+    /// layer. Call after ANY change to the layer count (remove, doc
+    /// replacement, undo/redo): these are view fields, and undo swaps
+    /// whole Documents, so an index cached here can outlive its layer.
+    fn sync_layer_state(&mut self) {
+        let n = self.doc.layers.len();
+        let live = |i: usize| i < n;
+        self.selected = self.selected.filter(|i| live(*i));
+        self.drag = self.drag.filter(|(i, _, _)| live(*i));
+        self.arrow_drag = self.arrow_drag.filter(|(i, _)| live(*i));
+        self.resize_drag = self.resize_drag.filter(|(i, _, _)| live(*i));
+        self.pending_bubble_aim = self.pending_bubble_aim.filter(|i| live(*i));
+        if self.face_cache.as_ref().is_some_and(|(li, _, _)| !live(*li)) {
+            self.face_cache = None;
+        }
+        if self.edit_mode && self.selected.is_none() {
+            // The text-edit session belongs to one layer: if that layer is
+            // gone, its (text, caret) history must go with it.
+            self.edit_mode = false;
+            self.text_undo.clear();
+            self.text_redo.clear();
+        }
+    }
+
     fn undo(&mut self) {
         if let Some(prev) = self.undo_stack.pop() {
             self.redo_stack.push(self.doc.clone());
@@ -1384,9 +1425,7 @@ impl MemeView {
     fn after_history_change(&mut self) {
         self.edit_mode = false;
         self.drag = None;
-        if self.selected.map_or(false, |i| i >= self.doc.layers.len()) {
-            self.selected = None;
-        }
+        self.sync_layer_state();
         self.recomposite();
     }
 
@@ -1395,7 +1434,8 @@ impl MemeView {
             if i < self.doc.layers.len() {
                 self.snapshot();
                 self.doc.layers.remove(i);
-                self.selected = None;
+                self.select(None);
+                self.sync_layer_state();
                 self.recomposite();
             }
         }
@@ -1465,13 +1505,14 @@ impl MemeView {
         if n == 0 {
             return;
         }
-        self.selected = match self.selected {
+        let next = match self.selected {
             Some(i) => {
                 let j = if dir > 0 { i + 1 } else { i + n - 1 };
                 Some(j % n)
             }
             None => Some(n - 1),
         };
+        self.select(next);
         self.edit_mode = false;
     }
 
@@ -1797,8 +1838,9 @@ impl MemeView {
             });
             if empty {
                 self.doc.layers.remove(i);
-                self.selected = None;
+                self.select(None);
                 self.edit_mode = false;
+                self.sync_layer_state();
                 self.invalidate();
             }
         }
@@ -1858,7 +1900,7 @@ impl MemeView {
                 v.snapshot();
                 match load_path(&mut v.doc, &p.to_string_lossy()) {
                     Ok(idx) => {
-                        v.selected = idx;
+                        v.select(idx);
                         v.recomposite();
                         v.status = Some(format!("opened {}", p.display()));
                     }
@@ -2088,6 +2130,9 @@ impl EntityInputHandler for MemeView {
 
 impl Render for MemeView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Invariant guard: index-keyed view state must point at live
+        // layers before anything reads it this frame.
+        self.sync_layer_state();
         // Retire the previous canvas texture from the sprite atlas the
         // moment a newer composite replaces it.
         let new_id = self.composited.as_ref().map(|c| c.id);
@@ -2244,7 +2289,9 @@ impl Render for MemeView {
         }
         // Selected arrow endpoints (doc coords) for the handle squares.
         let arrow_pts: Option<Vec<(f32, f32)>> = self.selected.and_then(|i| {
-            let l = &self.doc.layers[i];
+            let Some(l) = self.doc.layers.get(i) else {
+                return None;
+            };
             match &l.kind {
                 LayerKind::Arrow { kind, x1, y1, x2, y2, ctrl, .. } => {
                     let t = &l.transform;
@@ -2259,6 +2306,11 @@ impl Render for MemeView {
             }
         });
         let sel_rect = self.selected.and_then(|i| {
+            // Bounds-checked up front: layer_size needs &mut self, so the
+            // borrow order below can't re-check.
+            if self.doc.layers.get(i).is_none() {
+                return None;
+            }
             let (w, h) = self.layer_size(i)?;
             let l = &self.doc.layers[i];
             let (sx, sy) = (l.transform.scale.max(0.01), l.transform.sy().max(0.01));
@@ -2705,7 +2757,7 @@ impl Render for MemeView {
                             }
                         }
                         if new_sel != this.selected {
-                            this.selected = new_sel;
+                            this.select(new_sel);
                             this.edit_mode = false; // selection change ends editing
                         }
                         if let Some(layer) = this.selected {
@@ -3035,7 +3087,7 @@ impl Render for MemeView {
                         for p in paths.paths() {
                             match load_path(&mut this.doc, &p.to_string_lossy()) {
                                 Ok(idx) => {
-                                    this.selected = idx;
+                                    this.select(idx);
                                     loaded += 1;
                                 }
                                 Err(e) => this.status = Some(format!("drop failed: {e}")),
@@ -3412,7 +3464,7 @@ impl MemeView {
                                 .child(shown),
                         )
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            this.selected = Some(idx);
+                            this.select(Some(idx));
                             this.edit_caption(window);
                             cx.notify();
                         }));
@@ -3505,7 +3557,7 @@ impl MemeView {
                     }
                 }))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.selected = Some(i);
+                    this.select(Some(i));
                     this.edit_mode = false;
                     cx.notify();
                 }))
@@ -3567,7 +3619,7 @@ impl MemeView {
                         .text_color(rgb(if l.slot.is_some() { th.accent } else { th.border }))
                         .child(l.slot.as_ref().map(|s| format!("[{}]", s.name)).unwrap_or_else(|| "[ ]".into()))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.selected = Some(i);
+                            this.select(Some(i));
                             this.toggle_slot();
                             cx.notify();
                         })),
@@ -3617,8 +3669,9 @@ impl MemeView {
                             if i < this.doc.layers.len() {
                                 this.snapshot();
                                 this.doc.layers.remove(i);
-                                this.selected = None;
+                                this.select(None);
                                 this.edit_mode = false;
+                                this.sync_layer_state();
                                 this.invalidate();
                             }
                             cx.notify();
@@ -5142,7 +5195,7 @@ impl MemeView {
             return;
         }
         self.doc.layers.swap(i, j);
-        self.selected = Some(j);
+        self.select(Some(j));
         self.invalidate();
     }
 }
@@ -5191,7 +5244,7 @@ fn main() {
             view.update(cx, |v, _window, _cx| {
                 match load_path(&mut v.doc, &path) {
                     Ok(idx) => {
-                        v.selected = idx;
+                        v.select(idx);
                         v.recomposite();
                         v.status = Some(format!("loaded {}", label));
                     }
